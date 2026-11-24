@@ -22,8 +22,8 @@ sequence to check whether the following functions are operational:
 * mass storage access (data can be written to and read from mass storage);
 * audio data acquisition (audio data can be sampled from the audio sensor);
 * environmental data acquisition (environmental data can be sampled from the
-  environmental sensor);
-* inter-firmware link (EASNFW-SENSOR and EASNFW-CLOUD can communicate); and
+  environmental sensor); and
+* inter-firmware link (EASNFW-SENSOR and EASNFW-CLOUD can communicate).
 
 .. note::
 
@@ -37,46 +37,36 @@ sequence to check whether the following functions are operational:
 
 .. _section_req_conn_check_cycle:
 
-REQ-024: Connectivity Check Cycle
-=================================
+REQ-024: Internet Connection
+============================
 
 When the self-test sequence finishes, if the inter-firmware link check passes,
-EASNFW shall start the connectivity check cycle, whose steps are defined below.
-Otherwise, EASNFW shall enter diagnostic state.
+EASNFW shall connect to the internet through LTE-M.
 
-Connectivity check cycle steps:
+REQ-xxx: UTC Time Synchronization
+=================================
 
-#. if UTC time not obtained:
+When internet connection is successful, if EASNFW's UTC time is not
+synchronized, EASNFW shall synchronize its UTC time.
 
-   #. attempt to obtain UTC time;
+REQ-xxx: Power-on Log Queueing
+==============================
 
-#. if power-on log payload not transmitted:
-
-   #. attempt to transmit the power-on log payload (defined below);
-
-#. if latest firmware version available not obtained:
-
-   #. attempt to obtain latest firmware version;
-
-#. if UTC time obtained, power-on log payload transmitted and
-   latest firmware version available obtained:
-
-   #. stop cyle (connectivity check succeeded);
-
-#. else:
-
-   #. wait 10 seconds;
-   #. go back to the first step.
+When the self-test sequence finishes, if the inter-firmware link check passes,
+EASNFW shall queue the transmission of the Power-on Log to the cloud platform.
 
 Information contained in the power-on log payload:
 
 * the revision of EASNFW-SENSOR and EASNFW-CLOUD;
-* the reset reason from NVS, if NVS access is classified as operational by the
-  self-test sequence;
+* the local copy of reset reason from NVS (created as specified in
+  :req:`section_req_reset_reason_restore`), if NVS access is classified as
+  operational by the self-test sequence;
 * the reset reason from nRF5340's RESETREAS register;
 * the reset reason from nRF9151's RESETREAS register, if the inter-firmware link
   is classified as operational by the self-test sequence; and
 * the results of the self-test sequence.
+
+.. has same trigger as req-024, maybe should join both
 
 .. _section_req_reset_reason_restore:
 
@@ -84,8 +74,8 @@ REQ-025: Reset Reason Restore
 =============================
 
 After the NVS access check of the self-test sequence, if NVS access is
-classified as operational, EASNFW shall restore the reset reason entry of the
-NVS to a default value.
+classified as operational, EASNFW shall create a local copy of the reset reason
+from NVS and restore the reset reason on NVS to a default value.
 
 .. note::
 
@@ -129,11 +119,11 @@ When EASNFW enters the diagnostic state, EASNFW shall:
       seconds:
 
       #. clear the recovery reset counter;
-   
+
    #. else:
 
       #. increment the recovery reset counter;
-   
+
    #. copy the reason why it entered diagnostic state to the reset reason entry
       of the NVS;
    #. reset;
