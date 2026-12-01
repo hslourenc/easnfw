@@ -602,7 +602,7 @@ void ifl__verification_ping_override_set(bool enabled)
 /** Verify the peer is responsive with a stop-and-wait PING. */
 int ifl__ping_tx(void)
 {
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 	if (ifl_verification_ping_override) {
 		return 0;
 	}

@@ -9,7 +9,7 @@
 #include <easnfw/storage.h>
 #include <easnfw/sampling.h>
 
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 #include "../verif/cli.h"
 #include "../verif/test_cases.h"
 #endif
@@ -77,7 +77,7 @@ static void storage_thread(void *a, void *b, void *c)
 
 			memcpy(record_id, message->metadata.record_id,
 			       sizeof(record_id));
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 			char record_id_hex[33];
 
 			for (size_t i = 0U; i < sizeof(record_id); ++i) {
@@ -115,7 +115,7 @@ static void storage_thread(void *a, void *b, void *c)
 				reset__diagnostic_state(err, record_id);
 				return;
 			}
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 			if (faults.verify_record_metadata != 0) {
 				struct app_mass_storage_record_metadata persisted;
 
@@ -143,7 +143,7 @@ static void storage_thread(void *a, void *b, void *c)
 					err);
 				easnfw_pipeline_message_free(message);
 			}
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 			else if (faults.short_sampling_cycle != 0) {
 				cli__sampling_track_committed();
 			}

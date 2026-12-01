@@ -18,10 +18,10 @@
 #include <easnfw/startup.h>
 #include <easnfw/time_sync.h>
 
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 #include "verif/cli.h"
 #include "verif/test_cases.h"
-#endif /* CONFIG_EASNFW_VERIFICATION_CODE */
+#endif /* CONFIG_EASNFW_IMAGE_TYPE_HIL */
 
 LOG_MODULE_REGISTER(easnfw_sensor, LOG_LEVEL_INF);
 
@@ -29,12 +29,12 @@ int main(void)
 {
 	LOG_INF("EASNFW-SENSOR application code under execution");
 
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 	LOG_INF("CLI_H starting");
 	cli__wait_for_shell_ready();
 #else
 	main_continue();
-#endif /* CONFIG_EASNFW_VERIFICATION_CODE */
+#endif /* CONFIG_EASNFW_IMAGE_TYPE_HIL */
 
 	return 0;
 }
@@ -50,7 +50,7 @@ int main_continue(void)
 		LOG_ERR("Could not capture SENSOR reset cause: %d", err);
 	}
 	err = selftest__run();
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 	LOG_INF("HIL_STARTUP_SELFTEST result=%d failure_mask_writes=%u",
 		err, faults.failure_mask_write_attempts);
 #endif
@@ -67,7 +67,7 @@ int main_continue(void)
 	 * deliberately not part of the criterion.
 	 */
 	if (selftest_ok
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 	    && faults.ignore_cloud_unavailable == 0
 #endif
 	) {
@@ -90,7 +90,7 @@ int main_continue(void)
 	sampling_start();
 	audio_processing_start();
 	storage_start();
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 	if (faults.short_sampling_cycle != 0) {
 		LOG_WRN("HIL: cloud transmission disabled for synthetic records");
 	} else {

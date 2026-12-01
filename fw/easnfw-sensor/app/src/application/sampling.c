@@ -15,7 +15,7 @@
 #include <easnfw/time_sync.h>
 #include <easnfw/reset.h>
 
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 #include "../verif/test_cases.h"
 #endif
 
@@ -32,7 +32,7 @@ K_SEM_DEFINE(sampling_stopped_sem, 0, 1);
 static void sampling_thread_stopped(void)
 {
 	atomic_set(&sampling_thread_started, 0);
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 	LOG_INF("HIL_SAMPLING_STOPPED");
 #endif
 	k_sem_give(&sampling_stopped_sem);
@@ -79,7 +79,7 @@ static void sampling_thread(void *a, void *b, void *c)
 {
 	ARG_UNUSED(a); ARG_UNUSED(b); ARG_UNUSED(c);
 
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 	unsigned int completed_tracks = 0U;
 #endif
 	while (atomic_get(&sampling_stop_requested) == 0) {
@@ -88,7 +88,7 @@ static void sampling_thread(void *a, void *b, void *c)
 		int64_t environment_utc_ms;
 		uint32_t track_seconds = CONFIG_EASNFW_TRACK_LEN_SECONDS;
 		uint32_t interval_seconds = CONFIG_EASNFW_INTER_TRACK_INTERVAL_SECONDS;
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 		if (faults.short_sampling_cycle != 0) {
 			track_seconds = 1U;
 			interval_seconds = 2U;
@@ -114,7 +114,7 @@ static void sampling_thread(void *a, void *b, void *c)
 			err = app_mass_storage__has_space(required_bytes);
 			if (err == -ENOSPC) {
 				LOG_INF("Waiting for SD space before next track");
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 				if (faults.storage_space_shortage != 0) {
 					LOG_INF("HIL_STORAGE_WAIT");
 					(void)k_sem_take(&sampling_stop_sem, K_SECONDS(1));
@@ -133,7 +133,7 @@ static void sampling_thread(void *a, void *b, void *c)
 			reset__diagnostic_state(err, NULL);
 			return;
 		}
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 		if (faults.storage_space_shortage != 0) {
 			faults.storage_space_shortage = 0;
 			LOG_INF("HIL_STORAGE_SPACE_AVAILABLE");
@@ -171,7 +171,7 @@ static void sampling_thread(void *a, void *b, void *c)
 		LOG_INF("Starting track %u at %s",
 			(unsigned int)metadata.record_id[0],
 			metadata.audio_start_utc);
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 		if (faults.short_sampling_cycle != 0) {
 			LOG_INF("HIL_TRACK_START uptime_ms=%lld env_utc=%s start_utc=%s",
 				k_uptime_get(), metadata.environment_sample_utc,
@@ -216,7 +216,7 @@ static void sampling_thread(void *a, void *b, void *c)
 					easnfw_pipeline_message_free(message);
 					break;
 				}
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 				if (faults.short_sampling_cycle != 0) {
 					LOG_INF("HIL_TRACK_END uptime_ms=%lld end_utc=%s",
 						k_uptime_get(), message->metadata.audio_end_utc);
@@ -265,7 +265,7 @@ static void sampling_thread(void *a, void *b, void *c)
 			sampling_thread_stopped();
 			return;
 		}
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 		else if (faults.short_sampling_cycle != 0 && ++completed_tracks == 2U) {
 			(void)k_sem_take(&sampling_stop_sem, K_FOREVER);
 		}

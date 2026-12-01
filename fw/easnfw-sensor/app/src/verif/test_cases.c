@@ -20,7 +20,7 @@
 #include "test_cases.h"
 #include "cli.h"
 
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 
 LOG_MODULE_REGISTER(test_cases, LOG_LEVEL_INF);
 static uint32_t tc042_id_counter;
@@ -895,4 +895,4 @@ void app_test_cases__clear_all_faults(void)
 	ifl__verification_ping_override_set(false);
 }
 
-#endif /* CONFIG_EASNFW_VERIFICATION_CODE */
+#endif /* CONFIG_EASNFW_IMAGE_TYPE_HIL */

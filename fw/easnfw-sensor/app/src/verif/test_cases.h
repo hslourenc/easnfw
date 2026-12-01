@@ -3,7 +3,7 @@
 
 #include <easnfw/config.h>
 
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 
 struct injected_faults {
 	int selftest_nvs_fault;
@@ -51,6 +51,6 @@ void app_test_cases__tc063(unsigned int test_case_step);
 void app_test_cases__tc062_observation_complete(void);
 void app_test_cases__clear_all_faults(void);
 
-#endif /* CONFIG_EASNFW_VERIFICATION_CODE */
+#endif /* CONFIG_EASNFW_IMAGE_TYPE_HIL */
 
 #endif

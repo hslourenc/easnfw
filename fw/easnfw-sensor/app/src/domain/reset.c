@@ -9,7 +9,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/crc.h>
 #include <zephyr/sys/reboot.h>
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 #include <zephyr/shell/shell.h>
 #include <zephyr/shell/shell_uart.h>
 #include "../verif/cli.h"
@@ -53,7 +53,7 @@ struct diagnostic_reason {
 
 static struct reset_causes startup_reset_causes;
 static bool sensor_reset_cause_valid;
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 K_SEM_DEFINE(cloud_reason_persisted, 0, 1);
 #endif
 static bool recovery_timer_started;
@@ -90,7 +90,7 @@ int reset__capture_startup_reason(void)
 {
 	int err = hwinfo_get_reset_cause(&startup_reset_causes.sensor);
 
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 	k_sem_reset(&cloud_reason_persisted);
 #endif
 	if (err != 0) {
@@ -123,7 +123,7 @@ int reset__cloud_reason_set(uint32_t cause)
 	}
 	startup_reset_causes.cloud = cause;
 	err = reset_causes_persist();
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 	if (err == 0) {
 		k_sem_give(&cloud_reason_persisted);
 	}
@@ -131,7 +131,7 @@ int reset__cloud_reason_set(uint32_t cause)
 	return err;
 }
 
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 int reset__verify_cloud_reason(void)
 {
 	struct reset_causes persisted;
@@ -248,14 +248,14 @@ void reset__diagnostic_state(int reason, const uint8_t *record_id)
 		LOG_ERR("Could not persist diagnostic reason %d: %d",
 			reason, persist_err);
 	}
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 	LOG_INF("HIL_SAMPLING_STOP_REQUESTED");
 #endif
 	stop_err = sampling_request_stop();
 	if (stop_err != 0) {
 		LOG_ERR("Could not stop data acquisition: %d", stop_err);
 	}
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 	if (persist_err == 0 && record_id != NULL) {
 		char record_id_hex[33];
 
@@ -271,7 +271,7 @@ void reset__diagnostic_state(int reason, const uint8_t *record_id)
 #endif
 	LOG_ERR("Diagnostic state entered (reason=%d); automatic reset is "
 		"disabled until a recoverable fault is specified", reason);
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 	cli__diagnostic_entered();
 #endif
 
@@ -343,7 +343,7 @@ int reset__easnfw_reset(bool const force)
 	}
 
 	LOG_INF("EASNFW-CLOUD reset complete; resetting EASNFW-SENSOR");
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 	shell_print(shell_backend_uart_get_ptr(), "HIL_CLOUD_RESET_COMPLETE");
 #endif
 	/* Let the asynchronous CLOUD_READY ACK finish transmitting. */

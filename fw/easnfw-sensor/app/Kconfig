@@ -17,12 +17,8 @@ config EASNFW_IMAGE_TYPE_DEBUG
 
 config EASNFW_IMAGE_TYPE_HIL
 	bool "HIL verification image"
-	depends on SHELL && SHELL_BACKEND_SERIAL && REBOOT
 
 endchoice
-
-config EASNFW_VERIFICATION_CODE
-	def_bool EASNFW_IMAGE_TYPE_HIL
 
 config EASNFW_TRACK_LEN_SECONDS
 	int "Audio track duration (seconds)"

@@ -18,7 +18,7 @@ static struct k_spinlock utc_lock;
 static int64_t utc_anchor_ms;
 static int64_t uptime_anchor_ms;
 static bool utc_valid;
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 static int64_t utc_withhold_until_ms;
 #endif
 K_SEM_DEFINE(utc_sync_sem, 0, 1);
@@ -42,7 +42,7 @@ int app_utc_time__set(uint64_t unix_time_ms)
 	}
 
 	k_spinlock_key_t key = k_spin_lock(&utc_lock);
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 	if (k_uptime_get() < utc_withhold_until_ms) {
 		/* Simulated network outage: acknowledged but not applied. */
 		k_spin_unlock(&utc_lock, key);
@@ -154,7 +154,7 @@ out:
 	return err;
 }
 
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 /** Forget the UTC anchor and ignore UTC updates for a simulated outage. */
 void app_utc_time__verification_outage_start(uint32_t duration_ms)
 {

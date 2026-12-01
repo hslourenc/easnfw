@@ -17,7 +17,7 @@
 #include "cli.h"
 #include "test_cases.h"
 
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 
 LOG_MODULE_REGISTER(verif_cli, LOG_LEVEL_INF);
 
@@ -261,4 +261,4 @@ void cli__wait_for_shell_ready(void)
 SHELL_CMD_ARG_REGISTER(easnfwcli2_tc, NULL, "Run a test case", cli__cmd_tc, 2, 1);
 SHELL_CMD_REGISTER(easnfwcli2_reset, NULL, "Reset the application", cli__cmd_reset);
 
-#endif /* CONFIG_EASNFW_VERIFICATION_CODE */
+#endif /* CONFIG_EASNFW_IMAGE_TYPE_HIL */

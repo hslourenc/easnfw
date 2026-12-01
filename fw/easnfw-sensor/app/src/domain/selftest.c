@@ -13,9 +13,9 @@
 #include <easnfw/selftest.h>
 #include <easnfw/status.h>
 
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 #include "../verif/test_cases.h"
-#endif /* CONFIG_EASNFW_VERIFICATION_CODE */
+#endif /* CONFIG_EASNFW_IMAGE_TYPE_HIL */
 
 LOG_MODULE_REGISTER(selftest, LOG_LEVEL_INF);
 
@@ -43,7 +43,7 @@ int selftest__run(void)
 	for (size_t i = 0U; i < ARRAY_SIZE(checks); ++i) {
 		int err = checks[i].run();
 
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 		if (checks[i].failure_bit == EASNFW_SELFTEST_FAILURE_CLOUD &&
 		    err == -EASNFW_STATUS__SELFTEST_CLOUD_UNAVAILABLE &&
 		    faults.ignore_cloud_unavailable != 0) {
@@ -121,11 +121,11 @@ int selftest__nvs(void)
 		LOG_ERR("NVS check failed: NVS read failed, error %d", err);
 		return -EASNFW_STATUS__SELFTEST_NVS_RD_FAILED;
 	}
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 	if (faults.selftest_nvs_fault != 0) {
 		++read[0];
 	}
-#endif /* CONFIG_EASNFW_VERIFICATION_CODE */
+#endif /* CONFIG_EASNFW_IMAGE_TYPE_HIL */
 	if (memcmp(read, write, sizeof(write)) != 0) {
 		LOG_ERR("NVS check failed: read data does not match written data.");
 		return -EASNFW_STATUS__SELFTEST_NVS_RD_WR_NO_MATCH;
@@ -162,12 +162,12 @@ int selftest__mass_storage(void)
 
 	++write[0];
 	++write[1];
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 	if (faults.selftest_mass_storage_fault != 0) {
 		LOG_ERR("Mass-storage check failed: injected write failure");
 		return -EASNFW_STATUS__SELFTEST_MASS_STORAGE_WR_FAILED;
 	}
-#endif /* CONFIG_EASNFW_VERIFICATION_CODE */
+#endif /* CONFIG_EASNFW_IMAGE_TYPE_HIL */
 	err = app_mass_storage__write(write, sizeof(write));
 	if (err < 0) {
 		LOG_ERR("Mass-storage check failed: write failed, error %d", err);
@@ -192,7 +192,7 @@ int selftest__audio(void)
 {
 	struct easnfw_audio_block block;
 
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 	if (faults.selftest_audio_fault != 0) {
 		return -EASNFW_STATUS__SELFTEST_AUDIO_ACQUISITION_FAILED;
 	}
@@ -223,7 +223,7 @@ int selftest__environment(void)
 {
 	struct easnfw_environment_sample sample;
 
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 	if (faults.selftest_environment_fault != 0) {
 		return -EASNFW_STATUS__SELFTEST_ENVIRONMENT_ACQUISITION_FAILED;
 	}
@@ -242,7 +242,7 @@ int selftest__interfw_link(void)
 {
 	int err = ifl__init();
 
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 	if (faults.selftest_ifl_fault != 0) {
 		return -EASNFW_STATUS__SELFTEST_IFL_FAILED;
 	}
@@ -263,7 +263,7 @@ int selftest__interfw_link(void)
  */
 int selftest__cloud(void)
 {
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 	if (faults.selftest_cloud_fault != 0) {
 		return -EASNFW_STATUS__SELFTEST_CLOUD_UNAVAILABLE;
 	}

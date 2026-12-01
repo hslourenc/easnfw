@@ -29,7 +29,7 @@ int reset__capture_startup_reason(void);
 /** @brief Persist the CLOUD processor's reset cause received over IFL. */
 int reset__cloud_reason_set(uint32_t cause);
 
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 /** @brief Verify the received reset causes were persisted in NVS. */
 int reset__verify_cloud_reason(void);
 #endif

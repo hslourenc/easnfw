@@ -14,7 +14,7 @@
 #include <easnfw/nvs.h>
 #include "../../../../shared/interfw_link_protocol.h"
 
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 #include "../verif/test_cases.h"
 #endif
 
@@ -209,7 +209,7 @@ int app_mass_storage__has_space(uint64_t required_bytes)
 	if (!mass_storage_initialized) {
 		return -ENODEV;
 	}
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 	if (faults.storage_space_shortage != 0 &&
 	    faults.storage_space_shortage_checks > 0U) {
 		--faults.storage_space_shortage_checks;
@@ -486,7 +486,7 @@ int app_mass_storage__record_append(const void *data, size_t len)
 	if (!record_open || data == NULL || len == 0U) {
 		return -EINVAL;
 	}
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 	if (faults.storage_append_permanent_failures > 0U) {
 		--faults.storage_append_permanent_failures;
 		LOG_ERR("HIL_STORAGE_PERMANENT_FAILURE_INJECTED error=%d", -EIO);
@@ -655,7 +655,7 @@ void app_mass_storage__record_read_close(void)
 	}
 }
 
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 int app_mass_storage__verification_read_last_metadata(
 	const uint8_t record_id[16], struct app_mass_storage_record_metadata *metadata)
 {

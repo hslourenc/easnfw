@@ -66,7 +66,7 @@ int app_utc_time__wait(k_timeout_t timeout);
 int app_utc_time__acquire(k_timeout_t request_timeout, uint32_t retry_seconds,
 			  k_timeout_t deadline, uint32_t *attempts);
 
-#ifdef CONFIG_EASNFW_VERIFICATION_CODE
+#ifdef CONFIG_EASNFW_IMAGE_TYPE_HIL
 /**
  * @brief Simulate a network outage (TC-048).
  *
