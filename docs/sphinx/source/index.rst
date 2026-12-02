@@ -12,13 +12,6 @@ EASNFW
    :maxdepth: 2
    :caption: Contents:
 
-   chapters/introduction
-   chapters/building
-   chapters/source_api
    chapters/requirements
-   chapters/verification
-   chapters/interfw_link
-   chapters/architecture
-   chapters/design
-   chapters/cloud_backend
-   chapters/open_items
+   chapters/source_doc
+

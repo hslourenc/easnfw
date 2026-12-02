@@ -1,25 +1,43 @@
-#ifndef EASNFW_NVS_H
-#define EASNFW_NVS_H
 
-#include <stddef.h>
-#include <stdint.h>
-
-enum {
-	NVS_ENTRY_ID__DUMMY = 0,
-	NVS_ENTRY_ID__RESET_REASON = 1,
-	NVS_ENTRY_ID__RESET_HISTORY = 2,
-	NVS_ENTRY_ID__SELFTEST_FAILURES = 3,
-	NVS_ENTRY_ID__RECOVERY_RESET_COUNT = 4,
-	NVS_ENTRY_ID__DIAGNOSTIC_REASON = 5,
+/**
+ * @brief EASNFW-SENSOR NVS entries' IDs.
+ */
+enum easnfwsensor_nvs_entries {
+    /**
+     * Stores the reason why EASNFW-SENSOR last decided to reset.
+     *
+     * When EASNFW-SENSOR deliberately decides to reset itself, EASNFW-SENSOR
+     * updates this NVS entry with the reason for the reset (SENSOR-REQ-xyz).
+     * EASNFW-SENSOR reads and then clears this NVS entry during initializatio
+     * (SENSOR-REQ-002). If this NVS entry is clear at the time EASNFW-SENSOR
+     * reads it, it means that the last reset was not triggered by
+     * EASNFW-SENSOR's application logic (unexpected reset), and was likely due
+     * to a hard fault.
+     */
+    EASNFWSENSOR__NVS_ENTRY__RESET_REAS = 0
 };
 
-/** Initialize the NVS partition used by EASNFW-SENSOR. */
-int app_nvs__init(void);
+/**
+ * @brief Stores NVS initialization results.
+ */
+struct nvs_init_results {
+    /** Result of NVS initialization. */
+    int init_stat;
 
-/** Write one NVS entry, replacing any existing value for the ID. */
-int app_nvs__write(uint16_t id, const void *data, size_t len);
+    /**
+     * Result of NVS read test, only valid if @ref init_stat indicates success.
+     */
+    int rd_stat;
 
-/** Read one NVS entry into a caller-provided buffer. */
-int app_nvs__read(uint16_t id, void *data, size_t len);
+    /**
+     * Result of NVS write test, only valid if @ref init_stat indicates
+     * success.
+     */
+    int wr_stat;
 
-#endif
+    /**
+     * Value read from , only valid if @ref init_stat and @ref rd_stat
+     * indicate success.
+     */
+    int reset_reas;
+};

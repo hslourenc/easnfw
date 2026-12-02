@@ -2,419 +2,284 @@
 Requirements
 ************
 
-.. _section_req_ota_rollback:
+Assumptions
+===========
 
-REQ-022: FUOTA Rollback
-=======================
 
-Out of reset, EASNFW shall validate the loaded firmware image by checking
-whether it is signed with the correct key and, if not, EASNFW shall roll back to the
-previously known-good firmware version.
 
-REQ-023: Self-test Sequence
-===========================
+Scope
+=====
 
-After validating the loaded firmware image (:ref:`section_req_ota_rollback`), if
-the firmware image is found to be acceptable, EASNFW shall execute the self-test
-sequence to check whether the following functions are operational:
 
-* NVS access (data can be written to and read from NVS);
-* mass storage access (data can be written to and read from mass storage);
-* audio data acquisition (audio data can be sampled from the audio sensor);
-* environmental data acquisition (environmental data can be sampled from the
-  environmental sensor); and
-* inter-firmware link (EASNFW-SENSOR and EASNFW-CLOUD can communicate).
 
-.. note::
+Common EASNFW-SENSOR and EASNFW-CLOUD Requirements
+==================================================
 
-   :ref:`section_req_reset_reason_restore` contains actions to be taken after
-   the NVS access check.
+mcuboot Requirements
+====================
 
-.. note::
+mcuboot is included in both EASNFW-SENSOR and EASNFW-CLOUD, and its
+requirements are common to both its instances.
 
-   The cloud platform communication check was replaced with
-   :ref:`section_req_conn_check_cycle`.
+See `mcuboot docs`_ for more information on how mcuboot works.
 
-.. _section_req_conn_check_cycle:
+.. _mcuboot docs: https://docs.mcuboot.com/design.html
 
-REQ-024: Internet Connection
-============================
+FUOTA Requirements
+------------------
 
-When the self-test sequence finishes, if the inter-firmware link check passes,
-EASNFW shall connect to the internet through LTE-M.
+MCUBOOT-REQ-001
+^^^^^^^^^^^^^^^
 
-REQ-xxx: UTC Time Synchronization
-=================================
+Requirement Statement
+"""""""""""""""""""""
 
-When internet connection is successful, if EASNFW's UTC time is not
-synchronized, EASNFW shall synchronize its UTC time.
+After a reset, if there is a pending firmware upgrade request in the image-slot
+trailer, mcuboot shall validate the candidate image. If the candidate image
+fails validation, mcuboot shall reject the candidate image and boot the
+existing primary-slot image.
 
-REQ-xxx: Power-on Log Queueing
-==============================
+Verification
+""""""""""""
 
-When the self-test sequence finishes, if the inter-firmware link check passes,
-EASNFW shall queue the transmission of the Power-on Log to the cloud platform.
+**MCUBOOT-REQ-001-TC-001: unsigned image**
 
-Information contained in the power-on log payload:
+Procedure:
 
-* the revision of EASNFW-SENSOR and EASNFW-CLOUD;
-* the local copy of reset reason from NVS (created as specified in
-  :req:`section_req_reset_reason_restore`), if NVS access is classified as
-  operational by the self-test sequence;
-* the reset reason from nRF5340's RESETREAS register;
-* the reset reason from nRF9151's RESETREAS register, if the inter-firmware link
-  is classified as operational by the self-test sequence; and
-* the results of the self-test sequence.
+#. **EASNFW-CLI:** Get EASNFW-SENSOR's version
+#. **EASNFW-CLI:** Populate EASNFW-SENSOR's secondary slot with an unsigned
+   image with a version different than the currently running image's one
+#. **EASNFW-CLI:** Mark the image in the secondary slot as pending
+#. **EASNFW-CLI:** Reset EASNFW-SENSOR
+#. **EASNFW-CLI:** Wait until EASNFW-SENSOR is ready to receive commands from
+   EASNFW-CLI
+#. **EASNFW-CLI:** Get EASNFW-SENSOR's version
 
-.. has same trigger as req-024, maybe should join both
+Expected results:
 
-.. _section_req_reset_reason_restore:
+* EASNFW-SENSOR's version reported in the last step is the same as the one
+  reported in the first step.
 
-REQ-025: Reset Reason Restore
-=============================
+Comments:
 
-After the NVS access check of the self-test sequence, if NVS access is
-classified as operational, EASNFW shall create a local copy of the reset reason
-from NVS and restore the reset reason on NVS to a default value.
+* The expectation for the implementation of this test case is that
+  EASNFW-SENSOR's HIL image will have a known version, such that EASNFW-CLI
+  does not need to dynamically modify the target candidate image's version, and
+  will instead use static pre-created images whose versions are also known.
 
-.. note::
+**MCUBOOT-REQ-001-TC-002: image signed with the wrong key**
 
-   This is part of the self-test sequence itself.
+Procedure and expected results are the same as in MCUBOOT-REQ-001-TC-001 but
+the image used for the FUOTA is signed with the wrong key rather than unsigned.
 
-.. note::
+**MCUBOOT-REQ-001-TC-003: image integrity compromised**
 
-   The reset reason is set when resetting from diagnostic state, according to
-   :ref:`section_req_diag_state`.
+Procedure and expected results are the same as in MCUBOOT-REQ-001-TC-001 but
+the image used for the FUOTA is signed with the correct key and has an
+incorrect magic number.
 
-REQ-026: Pending Ecoacoustic Data Transmission
-==============================================
+**MCUBOOT-REQ-001-TC-003: valid image**
 
-When the connectivity check succeeds (:ref:`section_req_conn_check_cycle`), if
-all the following have been classified as operational by the self-test sequence:
+Procedure is the same as in MCUBOOT-REQ-001-TC-001 but the image used for the
+FUOTA is a valid image (integrity and security uncompromised) and expected
+result is that EASNFW-SENSOR's version reported in the last step is different
+than the version reported in the first step and equal to the version of the
+image put in the secondary slot.
 
-* mass storage access; and
-* inter-firmware link;
+**Commands that need to be exposed by EASNFW-SENSOR:**
 
-EASNFW shall schedule any pending ecoacoustic records from previous reset cycles
-for transmission to the cloud platform.
+* ``get_easnfwsensor_version``: get EASNFW-SENSOR's version
+* ``populate_secondary_slot <img-fragment>``: populate EASNFW-SENSOR's
+  secondary slot with a fragment of the target candidate image
+  (``<img-fragment>``), may need additional arguments to coordinate the
+  transmission of the full image, offsets etc.
+* ``request_upgrade``: mark image in EASNFW-SENSOR's secondary slot as pending
+* ``reset_easnfwsensor``: reset EASNFW-SENSOR
 
-Otherwise, EASNFW shall enter diagnostic state.
+**Events that need to be logged by EASNFW-SENSOR:**
 
-.. _section_req_diag_state:
+* EASNFW-SENSOR ready to receive commmands from EASNFW-CLI
 
-REQ-027: Diagnostic State
-=========================
+Comments
+""""""""
 
-When EASNFW enters the diagnostic state, EASNFW shall:
+The mcuboot instance of EASNFW-CLOUD is expected to work just the same as the
+one of EASNFW-SENSOR, hence only EASNFW-SENSOR's instance takes part in the
+verification.
 
-#. store the reason why it entered diagnostic state to NVS, identifying the
-   affected ecoacoustic record (``record_id``) when applicable;
-#. transmit a diagnostic log payload to the cloud;
-
-#. if the reason why it entered diagnostic state is recoverable by reset, and
-   the recovery reset counter is less than ``PARAM_MAX_RECOVERY_RESETS``
-   (baseline: 10):
-
-   #. if uptime is more than ``PARAM_RECOVERY_RESET_WINDOW`` (baseline: 120)
-      seconds:
-
-      #. clear the recovery reset counter;
-
-   #. else:
-
-      #. increment the recovery reset counter;
-
-   #. copy the reason why it entered diagnostic state to the reset reason entry
-      of the NVS;
-   #. reset;
-
-#. otherwise:
-
-  #. stop the data acquisition cycle, if it is running;
-  #. start the FUOTA cycle (described in :ref:`section_req_ota_update`), if it has
-     not already been started;
-  #. blink an LED with a period of 30 seconds to provide a visual indication that
-     the device is in diagnostic state.
-
-The diagnostic log payload contains all the information of the power-on log
-payload (see :ref:`section_req_conn_check_cycle`) plus the reason why it entered
-diagnostic state.
-
-.. note::
-
-   All actions in this requirement should be considered attempts, as their
-   success depends on the specific failure that led EASNFW to enter diagnostic
-   state (e.g. if it was a failure related to NVS, EASNFW may not be able to
-   store the reason why it entered diagnostic state to NVS).
-
-.. note::
-
-   As of the current specification, no recoverable-by-reset failures have
-   been identified. Such failures will be properly defined when and if a
-   plausible case is identified.
-
-.. note::
-
-   An implementation consequence of the described recovery reset mechanism is
-   that the recovery reset counter needs to be stored in NVS to persist across
-   resets.
-
-.. _section_req_data_acq_cycle:
-
-REQ-029: Data Acquisition Cycle
-===============================
-
-After the transmission of pending ecoacoustic records from previous reset cycle
-(if any) is scheduled, if the self-test sequence identifies all the checked
-capabilities as operational, EASNFW shall start the data acquisition cycle.
-
-For each data acquisition cycle, EASNFW shall wait until there is sufficient
-mass storage free-space for a new ecoacoustic record, acquire audio and
-environmental data according to :ref:`section_req_audio_acquisition` and
-:ref:`section_req_environ_acquisition` and wait ``PARAM_INTER_TRACK_INTERVAL``
-seconds (initial baseline: 840 seconds) before starting the next data
-acquisition cycle. 
-
-.. note::
-
-   Ideally, EASNFW should not need to wait for mass storage free-space, as
-   :ref:`section_req_ecoacoustic_data_rm` takes care of immediately removing
-   delivered ecoacoustic records. EASNFW should only ever need to wait in case
-   there are issues transmitting the ecoacoustic records to the cloud.
-
-REQ-030: Data Acquisition Cycle Priority
-========================================
-
-When an action from a requirement different from
-:ref:`section_req_data_acq_cycle` conflicts with any of its actions, EASNFW
-shall prioritize the actions from :ref:`section_req_data_acq_cycle`.
-
-.. _section_req_audio_acquisition:
-
-REQ-031: Audio Data Acquisition
-===============================
-
-For each data acquisition cycle, EASNFW shall capture a
-``PARAM_TRACK_LEN``-second audio track using the parameters from
-:ref:`table_audio_sample_param` with ISO-8601 timestamps with UTC offset
-identifying the beginning and the end of the capture. The initial time-source
-baseline is cellular network UTC delivered by EASNFW-CLOUD. Timestamps shall
-use the UTC ``Z`` designator.
-
-.. _table_audio_sample_param:
-
-.. list-table:: Audio sampling parameters
-   :header-rows: 1
-   :widths: 30 70
-
-   * - Parameter
-     - Value
-   * - Number of channels
-     - 1 (mono audio)
-   * - Sample rate
-     - ``PARAM_AUDIO_SAMPLE_RATE`` kHz (initial baseline: 48 kHz)
-   * - Sample width
-     - ``PARAM_AUDIO_SAMPLE_WIDTH`` bits (initial baseline: 16 bits)
-   * - Audio track duration
-     - ``PARAM_TRACK_LEN`` seconds (initial baseline: 60 seconds)
-   * - Bandwidth
-     - ``PARAM_AUDIO_SAMPLE_BW_LO`` Hz to ``PARAM_AUDIO_SAMPLE_BW_HI`` Hz
-
-.. _section_req_environ_acquisition:
-
-REQ-032: Environmental Data Acquisition
-=======================================
-
-For each data acquisition cycle, EASNFW shall capture one sample of each of the
-tracked environmental variables with an ISO-8601 timestamp with UTC offset
-identifying the moment of the capture.
-
-Tracked environmental variables:
-
-* temperature;
-* pressure;
-* humidity; and
-* volatile organic compounds (VOCs).
-
-REQ-033: Audio Data Processing
-==============================
-
-After a block of ``REQUIRED_NUM_AUDIO_SAMPLES_FOR_PROCESSING`` audio samples
-have been captured, EASNFW shall process this block according to the audio
-processing algorithm.
-
-.. note::
-
-   Details on the audio processing algorithm are yet to be defined. This
-   requirement is subject to significant change and expansion.
-   ``REQUIRED_NUM_AUDIO_SAMPLES_FOR_PROCESSING`` will be determined once more
-   details on the audio processing algorithm are defined.
-
-REQ-034: Ecoacoustic Data Persistence
-=====================================
-
-After a block of ``REQUIRED_NUM_AUDIO_SAMPLES_FOR_PROCESSING`` audio samples has
-been processed, EASNFW shall append the result to a temporary record in mass
-storage. Once the results of every expected block (i.e. all blocks relative to a
-data acquisition cycle), have been stored in mass storage and validated
-according to the applicable validation process, EASNFW shall assemble the
-canonical ecoacoustic record, store it in mass storage, atomically mark it as
-complete and eligible for transmission, and schedule its transmission to the
-cloud platform.
-
-The canonical ecoacoustic record includes:
-
-* the processed audio track;
-* the environmental data;
-* a globally unique ``record_id``;
-* the sampling parameters used to capture the audio track;
-* the timestamps associated to the audio and environmental data acquisition (as
-  per :ref:`section_req_audio_acquisition` and
-  :ref:`section_req_environ_acquisition`);
-* the source used for timestamp synchronization; and
-* the processing algorithm version.
-
-.. note::
-
-   The "applicable validation process" is to be identified during the
-   implementation. It should be treated as a placeholder and not be considered
-   for verification purposes for now. It is possible that no applicable
-   validation process is identified.
-
-.. note::
-
-   The canonical ecoacoustic record may include additional metadata that the
-   developers find relevant during the implementation, but for verification
-   purposes, only the items listed above should be considered. This requirement
-   and the relevant associated test cases will be updated when and if additional
-   metadata is found to be needed.
-
-.. _section_req_ecoacoustic_data_rm:
-
-REQ-035: Ecoacoustic Data Removal
-=================================
-
-When a durable-storage acknowledgement for a given ecoacoustic record is
-received from the cloud platform, EASNFW shall remove that ecoacoustic record
-from mass storage.
-
-REQ-036: Run-time Mass Storage Access Failure
-=============================================
-
-When mass storage access fails, EASNFW shall retry the operation if the failure
-is transient, or enter diagnostic state otherwise.
-
-.. note::
-
-   No transient failures on mass storage access have been identified so far.
-   This case is included as a placeholder and should not be considered for
-   verification purposes right now. This requirement and the relevant associated
-   test cases will be updated with a detailed retry policy if any transient
-   failures on mass storage access are identified.
-
-.. _section_req_tx_error:
-
-REQ-037: Payload Transmission Error Handling
-============================================
-
-When transmission of any payload to the cloud platform fails, EASNFW shall:
-
-#. if the failure is transient: retry after a uniformly random period in
-   [(3/4)*min(``PARAM_MAX_RETRY_DELAY``, :math:`2^c`),
-   min(``PARAM_MAX_RETRY_DELAY``, :math:`2^c`)], where `c` is the global
-   (payload- and record-independent) retry count, starting at zero and
-   stopping at ``PARAM_MAX_RETRY_COUNT``;
-#. if the failure is permanent: enter diagnostic state.
-
-The initial baseline for ``PARAM_MAX_RETRY_DELAY`` and ``PARAM_MAX_RETRY_COUNT``
-is 30 seconds and 10, respectively.
-
-.. note::
-
-   Transient errors may include connection loss, registration timeout, DNS or
-   TLS timeout, server unavailability, and retryable HTTP responses such as
-   408, 429, and 5xx.
-
-   Permanent errors may include: record-specific errors, such as malformed,
-   corrupted, unsupported, or oversized payloads rejected by the cloud platform;
-   or permanent transmission errors, such as modem hardware failure, inactive or
-   rejected SIM service, invalid provisioning or credentials, or an unavailable
-   data subscription or account balance.
-
-.. note::
-
-   Nothing special happens when the retry count reaches
-   ``PARAM_MAX_RETRY_COUNT``; it simply stops incrementing.
-
-REQ-038: Retry Count Reset
+EASNFW-SENSOR Requirements
 ==========================
 
-When a payload is successfully transmitted to the cloud platform, the retry
-count (see :ref:`section_req_tx_error`) is reset to zero.
+Initialization
+--------------
 
-.. _section_req_save_energy:
+.. _sensor_req_fimg_confirm:
 
-REQ-039: Save Energy While Idle
-===============================
+SENSOR-REQ-001: Image Confirmation
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-While EASNFW is idle, EASNFW shall enter an energy-saving state.
+Requirement Statement
+"""""""""""""""""""""
 
-.. note::
+When EASNFW-SENSOR application code starts executing, EASNFW-SENSOR shall
+confirm the currently running image as confirmed.
 
-   From a firmware perspective, what this means is having efficient thread
-   design, such as putting threads to sleep when there is no work to be done by
-   them and preferring design patterns such as interrupts and events over
-   polling.
+Verification
+""""""""""""
 
-.. note::
+**SENSOR-REQ-001-TC-001: image unconfirmed**
 
-   For verification purposes, EASNFW's HIL verification image needs to expose
-   test cases or commands to execute specific tasks or code paths isolated from
-   normal application logic, to allow for the measurement of the energy consumed
-   by each of them separately. The target tasks and code paths are: data
-   acquisition (acquisition of a full audio track and one sample of each
-   monitored environmental variable), audio processing, data storage to mass
-   storage (storage of a processed audio track and one sample of each monitored
-   environmental variable), and transmission cycle (sampling, processing,
-   storing and transmitting one ecoacoustic record to the cloud platform).
-   Acceptance limits for each operating state will be established after the
-   first hardware characterization campaign.
+Procedure:
 
-.. _section_logging:
+#. **EASNFW-CLI:** Get EASNFW-SENSOR's version.
+#. **EASNFW-CLI:** Populate EASNFW-SENSOR's secondary slot with a valid image
+   with a version different than the currently running image's one
+#. **EASNFW-CLI:** Mark the image in the secondary slot as pending
+#. **EASNFW-CLI:** Reset EASNFW-SENSOR
+#. **EASNFW-CLI:** Wait until EASNFW-SENSOR is ready to receive commands from
+   EASNFW-CLI
+#. **EASNFW-CLI:** Get EASNFW-SENSOR's version
+#. **EASNFW-CLI:** Resume EASNFW-SENSOR
+#. **EASNFW-CLI:** Wait 5 seconds (enough for EASNFW-SENSOR to confirm the new
+   image)
+#. **EASNFW-CLI:** Reset EASNFW-SENSOR
+#. **EASNFW-CLI:** Wait until EASNFW-SENSOR is ready to receive commands from
+   EASNFW-CLI
+#. **EASNFW-CLI:** Get EASNFW-SENSOR's version
 
-REQ-040: Logging
-================
+Expected results:
 
-The firmware shall log information relevant to verifying correct system
-operation and identifying and diagnosing failures, in a way that logs can be
-monitored in real time from a host PC through USB.
+* EASNFW-SENSOR's version reported after the first reset is different than the
+  one reported before the first reset and equal to the version of the image put
+  in the secondary slot.
+* EASNFW-SENSOR's version reported after the second reset is the same as the
+  one reported after the first reset.
 
-.. _section_req_ota_update:
+Comments
+""""""""
 
-REQ-041: Firmware Update Over-The-Air (FUOTA) Cycle
-====================================================
+This requirement is needed to prevent mcuboot from trying to roll back to an
+older image at the next reset. See `boot_write_img_confirmed()`_.
 
-After the transmission of the power-on log payload and any pending ecoacoustic
-record from a previous reset cycle is scheduled, if the self-test sequence
-identifies all the checked capabilities as operational, EASNFW shall start
-the FUOTA cycle.
+.. _boot_write_img_confirmed(): https://docs.zephyrproject.org/latest/doxygen/html/group__mcuboot__api.html#ga95ccc9e1c7460fec16b9ce9ac8ad7a72
 
-For each FUOTA cycle, EASNFW shall:
+.. _sensor_req_nvs_init:
 
-#. check whether a newer firmware version is available on the cloud platform;
-#. if so:
+SENSOR-REQ-002: NVS Initialization
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-   #. if not in diagnostic state, then:
+Requirement Statement
+"""""""""""""""""""""
 
-      #. pause the data acquisition cycle after the current cycle ends;
-      #. wait until all the pending ecoacoustic records are transmitted to the
-         cloud platform;
+After the step specified by :ref:`sensor_req_fimg_confirm`, EASNFW-SENSOR shall
+initialize NVS, and if NVS initialization suceeds, test if NVS can be read from
+and written to by reading :c:enumerator:`EASNFWSENSOR__NVS_ENTRY__RESET_REAS` and
+then clearing it, and save the results as described in
+:ref:`src_doc_nvs_init_results`.
 
-   #. perform the firmware update;
+.. _sensor_req_mass_storage_init:
 
-#. otherwise: wait ``PARAM_FUOTA_CYCLE_PERIOD`` seconds.
+SENSOR-REQ-003: Mass Storage Initialization
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-.. note::
+After the step specified by :ref:`sensor_req_nvs_init`, EASNFW-SENSOR shall
+initialize Mass Storage, test if Mass Storage can be read from and written to,
+and save the results as described in 
 
-   The FUOTA cycle may also be started when in diagnostic state, see
-   :ref:`section_req_diag_state`.
+..
+   .. _sensor_req_audio_sensor_init:
+
+   SENSOR-REQ-004: Audio Sensor Initialization
+   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+   After the initialization step specified by
+   :ref:`ensor_req_mass_storage_initialization`, EASNFW-SENSOR shall initialize
+   the audio sensor, test if audio samples can be captured using the audio sensor,
+   and save the results, and save the results as specified in
+   :ref:`aux_audio_sensor_init_status`.
+
+   .. _sensor_req_env_sensor_init:
+
+   SENSOR-REQ-005: Environmental Sensor Initialization
+   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+   After the initialization step specified by
+   :ref:`sensor_req_audio_sensor_init`, EASNFW-SENSOR shall initialize
+   the environmental sensor, test if temperature, humidity, pressure and VOCs
+   samples can be captured using the environmental sensor, and save the results as
+   specified in :ref:`aux_env_sensor_init_status`.
+
+   .. _sensor_req_ifl_init:
+
+   SENSOR-REQ-006: Inter-Firmware Link (IFL) Initialization
+   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+   After the initialization step specified by :ref:`sensor_req_env_sensor_init`,
+   EASNFW-SENSOR shall initialize the IFL UART port/device, test communication
+   with EASNFW-CLOUD by trying to obtain EASNFW-CLOUD's version and the value of
+   nRF9151's RESETREAS register through IFL up to 10 times, and save the results
+   as specified in :ref:`aux_ifl_init_status`.
+
+   EASNFW-SENSOR shall wait :math:`t=c` seconds between each attempt, where
+   :math:`c` is the attempts count (how many attempts have been made).
+
+   SENSOR-REQ-007: LTE-M Initialization
+   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+   After the initialization step specified by :ref:`sensor_req_ifl_init`, if
+   communication with EASNFW-CLOUD is successful, EASNFW-SENSOR shall request
+   EASNFW-CLOUD to initialize LTE-M and connect to the internet.
+
+   If LTE-M initialization or internet connection fails because of a transient
+   issue, EASNFW-SENSOR shall retry the request until it succeeds. (Because the
+   issue is transient, the request is expected to succeed at some point.)
+
+   If LTE-M initialization or internet connection fails because of a permanent
+   issue, EASNFW-SENSOR shall save relevant information about the failure as
+   specified in :ref:`aux_lte_m_init_status` and enter Diagnostic State.
+
+   SENSOR-REQ-008: UTC Time Synchronization
+   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+   If LTE-M initialization and internet connection succeeds, EASNFW-SESNSOR shall
+   request EASNFW-CLOUD to obtain UTC time.
+
+   If UTC time obtaining fails because of a transient issue, EASNFW-SENSOR shall
+   retry the request until it succeeds. (Because the issue is transient, the
+   request is expected to succeed at some point.)
+
+   If UTC time obtaining fails because of a permanent issue, EASNFW-SENSOR shall
+   save this result.
+
+   SENSOR-REQ-009: Power-On Log Payload Queueing
+   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+   If LTE-M initialization and internet connection succeeds, EASNFW-SENSOR shall
+   request EASNFW-CLOUD to queue the transmission of the
+   :ref:`payload_power_on_log` to the cloud platform.
+
+   SENSOR-REQ-010: Initialization Error Handling
+   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+   only reset after power-on log payload was transmitted, bounded wait
+
+   SENSOR-REQ-009: Pending Ecoacoustic Record Payloads Queueing
+   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+   only dependent on LTE-M connection initialization
+   and IFL initialization and mass storage initialization
+   queue only!
+   need to think about
+
+   Operational Mode
+   ----------------
+
+
+
+   EASNFW-CLOUD Requirements
+   =========================
+
+   Inter-Firmware Link (IFL) Requirements
+   ======================================
+
+.. TBD
