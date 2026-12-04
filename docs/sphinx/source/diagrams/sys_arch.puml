@@ -49,13 +49,12 @@ node "EASN" {
 
 [EASNFW_SENSOR] <--> [Audio sensor]                  : I2S
 [EASNFW_SENSOR] <--> [Environmental sensor]          : I2C
-[EASNFW_SENSOR] <--> Host_PC                         : USB
+[EASNFW_SENSOR] <--> Host_PC                         : UART/USB
 [EASNFW_SENSOR] <--> [Mass storage]                  : SPI
 [EASNFW_SENSOR] <--> [NVS]                           : Memory-mapped
 [EASNFW_SENSOR] <--> [EASNFW_CLOUD]                  : UART
 [EASNFW_CLOUD]  <--> Cloud                           : HTTPS over LTE-M
-[EASNFW_CLOUD]   --> Host_PC                         : USB
-' [EASNFW_CLOUD]  <--> [Backup storage]        : SPI
+[EASNFW_CLOUD]   --> Host_PC                         : UART/USB
 System_operator <--> Host_PC
 
 @enduml

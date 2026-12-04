@@ -19,10 +19,10 @@ Product Functions
 The main functions of EASNFW are:
 
 * acquiring soundscape (audio) data;
-* acquiring environmental data;
+* acquiring environmental data, including temperature, humidity, pressure and
+  volatile organic compound (VOC) levels;
 * processing the acquired audio data; and
-* transmitting the acquired environmental data and the processed audio data to
-  a cloud platform.
+* transmitting the acquired/processed data to a cloud platform.
 
 Product Perspective
 -------------------
@@ -37,7 +37,7 @@ support for visualizing and analyzing the collected data.
 The hardware of EASN is based on the development kits nRF5340 Audio DK and
 nRF9151 SMA DK from Nordic Semiconductor.
 
-EASNFW is subdivided into two components:
+EASNFW is subdivided into two firmware components:
 
 * *EASNFW-SENSOR* runs on the nRF5340 system on chip (SoC) of the nRF5340 Audio
   DK and is mainly responsible for acquiring audio and environmental data
@@ -46,7 +46,8 @@ EASNFW is subdivided into two components:
   DK and is mainly responsible for transmitting the acquired and processed data
   to the cloud.
 
-EASNFW-SENSOR and EASNFW-CLOUD communicate over UART.
+EASNFW-SENSOR and EASNFW-CLOUD communicate over UART using a custom protocol
+designated as Inter-Firmware Link (IFL).
 
 Product Interfaces
 ------------------
@@ -55,30 +56,22 @@ Cloud Interface
 ^^^^^^^^^^^^^^^
 
 EASNFW-CLOUD communicates with the cloud using HTTPS over LTE-M through the
-built-in LTE-M modem of nRF9151. Connections are always initiated by
-EASNFW-CLOUD. Besides uploading data, the protocol may later allow
-EASNFW-CLOUD to retrieve configuration or maintenance commands in HTTPS
-responses without requiring an inbound connection to the sensing node.
+built-in LTE-M modem of nRF9151 to exchange data with the cloud platform.
 
-USB Interfaces for Host Personal Computers (PCs)
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Logging Interfaces
+^^^^^^^^^^^^^^^^^^
 
-EASNFW uses the USB interfaces of the nRF5340 Audio DK and nRF9151 SMA DK to
-communicate with host personal computers (PCs) for testing and debugging.
+Both EASNFW-SENSOR and EASNFW-CLOUD deliver their logs through UART channels
+exposed through the USB interfaces of their respective hardware.
 
-USB Command Line Interface (CLI)
-""""""""""""""""""""""""""""""""
+Shell Interface
+^^^^^^^^^^^^^^^
 
-EASNFW-SENSOR provides a command line interface (CLI) for executing test cases,
-verifying data acquisition and processing functionalities, and quickly
-experimenting with different implementation approaches. This interface is
-enabled only in the HIL verification image (see :ref:`section_fw_images`).
-
-USB Logging Interface
-"""""""""""""""""""""
-
-Both EASNFW-CLOUD and EASNFW-SENSOR log their activities through the USB interface of their
-respective boards when logging is enabled.
+On verification builds of EASNFW-SENSOR, it exposes a shell through the same
+UART channel used for logging on other types of builds. The shell implements
+commands to support verification, debugging, on-demand data acquisition and
+processing, and experimentation in general. EASNFW-SENSOR's logs are routed
+to the shell backend when the shell is enabled.
 
 System Architecture
 ===================
@@ -117,7 +110,7 @@ interacts with.
      - No
      - EASNFW-SENSOR
      - Acquire environmental data: temperature, humidity, pressure and
-       volatile organic compounds (VOCs).
+       VOCs level.
    * - Mass storage
      - microSD card
      - SPI
@@ -135,18 +128,12 @@ interacts with.
 Hardware Connections
 ====================
 
-The current development baseline uses the nRF5340 Audio DK for SENSOR and the
-nRF9151 SMA DK for CLOUD. Pin assignments below describe the current overlays
-and Nordic development-kit routing; confirm the selected board revision and
-electrical limits before connecting external hardware.
-
-SENSOR audio and environmental sensors
----------------------------------------
+Audio and Environmental Sensors
+-------------------------------
 
 The DMM-4026 microphone is connected to the nRF5340 Audio DK P10 external
 codec header. The firmware selects the external I2S pins by driving the
-board's codec-select signal high; the CS47L63 codec is not used for this
-digital microphone path.
+board's codec-select signal high; the CS47L63 codec is not used.
 
 .. list-table:: DMM-4026-B-I2S-R to nRF5340 Audio DK
    :header-rows: 1
@@ -154,7 +141,7 @@ digital microphone path.
 
    * - Microphone pin
      - Audio DK connection
-     - Function
+     - Comments
    * - 3, VDD
      - 1.8 V or 3.3 V supply
      - Keep within microphone and DK I/O limits.
@@ -177,16 +164,17 @@ digital microphone path.
      - GND
      - Normal single-microphone mode.
 
-Do not hot-plug the microphone while the board is powered. The microphone
-signal voltage must not exceed the Audio DK I/O supply.
+.. attention::
 
-The external BME688-compatible sensor uses I2C1: SDA is P1.02 and SCL is
-P1.03. Its configured address is ``0x76`` and remains provisional pending
-hardware confirmation. Sensor power and ground must be wired to the compatible
-Audio DK supply and common ground.
+   Do not hot-plug the microphone while the board is powered. The microphone
+   signal voltage must not exceed the Audio DK I/O supply.
 
-SENSOR mass storage
--------------------
+The external BME688-compatible sensor uses I2C1: SDA is P1.02 and SCL is P1.03.
+Its configured address is ``0x76``. Sensor power and ground must be wired to
+the compatible nRF5340 Audio DK supply and common ground.
+
+Mass Storage
+------------
 
 The nRF5340 Audio DK built-in microSD holder is connected through SPI4:
 
@@ -211,35 +199,7 @@ The nRF5340 Audio DK built-in microSD holder is connected through SPI4:
      - Chip select for the SD slot.
 
 The card appears to the firmware as disk ``SD`` and records are stored under
-``/SD:/records``. The FAT format is retained for direct PC access; its
-power-loss limitations are described in :doc:`open_items`.
-
-SENSOR/CLOUD UART wiring is documented in :doc:`interfw_link`.
-
-..
-   * - Backup storage
-     - GD25WB256E
-     - SPI
-     - Yes (built-in to the nRF9151 SMA DK)
-     - EASNFW-CLOUD
-     - Store audio and environmental data after EASNFW-CLOUD receives it from
-       EASNFW-SENSOR, in order to persist that data in case a reset happens
-       before it is transmitted to the cloud.
-
-..
-   User Characteristics
-   ~~~~~~~~~~~~~~~~~~~~
-
-   Users of EASN and EASNFW are expected to be familiar with general concepts
-   related to embedded systems, the Internet of Things (IoT), wireless
-   communication, and digital signal processing (DSP).
-
-   Limitations
-   ~~~~~~~~~~~
-
-   EASNFW functions and their implementations are constrained by the computational,
-   memory, communication, and energy resources of the target hardware, and by the
-   interfaces provided by the cloud platform.
+``/SD:/records``. The FAT format is retained for direct PC access.
 
 Definitions
 ===========
@@ -267,15 +227,6 @@ Environmental data
 Temperature, humidity, pressure and volatile organic compounds (VOCs), acquired
 through the environmental sensor.
 
-Self-test sequence
-------------------
-
-A sequence of tests executed by EASNFW to verify the correct operation of
-individual software modules and their integration. It comprises an independent
-self-test sequence for each firmware component and a shared self-test sequence
-carried out by both components to test functionality that depends on the
-interaction between the firmware components.
-
 Payload
 -------
 
@@ -288,33 +239,32 @@ Firmware Images
 
 Build options provide different firmware images depending on intended usage.
 
-Production image
+Production Image
 ----------------
 
 The image used for deployment. It executes all business logic automatically out
-of reset, with logging and other debug functionality disabled.
+of reset, with logging and other debug-focused functionality disabled.
 
-Development image
+Development Image
 -----------------
 
 The image used for development. It is the same as the production image, but
 with logging and other debug functionality enabled.
 
-Debug image
+Debug Image
 -----------
 
 The image used for debugging. It is the same as the development image, but with
 increased logging verbosity.
 
-HIL verification image
-----------------------
+Verification Image
+------------------
 
-The image used for hardware-in-the-loop (HIL) verification. Instead of
-automatically executing business logic out of reset, it runs a CLI that
-receives and parses commands through the USB interface of the nRF5340 Audio DK,
-triggers specific code paths, and returns results. Its purpose is to support
-tests and on-demand data acquisition and processing for verification and
-experimentation.
+The image used for verification. Instead of automatically executing business
+logic out of reset, it runs a shell that receives and parses commands through
+UART, exposed through the USB interface of nRF5340 Audio DK, triggers specific
+code paths, and returns results. Its purpose is to support tests and on-demand
+data acquisition and processing for verification and experimentation.
 
 .. _section_data_types:
 

@@ -4,19 +4,19 @@ menu "EASNFW-SENSOR image"
 
 choice EASNFW_IMAGE_TYPE
 	prompt "Image type"
-	default EASNFW_IMAGE_TYPE_DEVELOPMENT
+	default EASNFW_IMG_TYPE_DEV
 
-config EASNFW_IMAGE_TYPE_PRODUCTION
+config EASNFW_IMG_TYPE_PROD
 	bool "Production image"
 
-config EASNFW_IMAGE_TYPE_DEVELOPMENT
+config EASNFW_IMG_TYPE_DEV
 	bool "Development image"
 
-config EASNFW_IMAGE_TYPE_DEBUG
+config EASNFW_IMG_TYPE_DBG
 	bool "Debug image"
 
-config EASNFW_IMAGE_TYPE_HIL
-	bool "HIL verification image"
+config EASNFW_IMG_TYPE_VERIF
+	bool "Verification image"
 
 endchoice
 

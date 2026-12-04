@@ -2,117 +2,215 @@
 Verification
 ************
 
-Verification Strategy and Infrastructure
-========================================
+Verification Infrastructure
+===========================
 
-EASNFW-SENSOR exposes a command-line interface (CLI) through which a client
-connected via USB can exchange data with EASNFW-SENSOR and trigger specific
-code paths. The module of EASNFW-SENSOR that implements such CLI is denominated
-EASNFW-SENSOR-CLI. EASNFW-SENSOR-CLI is only compiled in for verification
-builds.
+On verification builds, EASNFW-SENSOR exposes a Unix-like shell using the
+serial backend through UART and routes application logs to that shell. The
+shell is accessed using nRF5340 Audio DK's USB interface, which integrates a
+USB-to-serial adapter, which in turn allows communicating with the shell
+through UART. The shell exposed by EASNFW-SENSOR, denominated
+EASNFW-SENSOR-SHELL, exposes a set of commands used to exchange data with
+EASNFW-SENSOR and trigger specific code paths of the application.
 
-EASNFW-CLI-PC is a PC command-line tool that runs and serves as a client for
-EASNFW-SENSOR-CLI that orchestrates the execution of test cases and provides a
-friendlier way to interact with EASNFW-SENSOR. EASNFW-CLI-PC relies on
-EASNFW-SENSOR to log relevant events through the same USB link on which it
-receives the commands to coordinate the interaction. Responses to commands come
-in the form of EASNFW-SENSOR-CLI logs.
+EASNFW-CLI is a PC command-line tool that acts as a bridge between the user and
+EASNFW-SENSOR-SHELL, orchestrating the execution of test cases and other tasks
+that require interaction with EASNFW-SENSOR.
 
-.. note::
+A typical interaction between EASNFW-CLI and EASNFW-SENSOR-SHELL flows as
+follows.
 
-   Because the verification strategy relies on EASNFW-CLI-PC detecting specific
-   events in EASNFW-SENSOR logs, some precautions should be taken to avoid
-   losing important logs. With that in mind, the following is a list of design
-   considerations to allow for the correct functioning of EASNFW-CLI-PC.
+#. EASNFW-CLI issues a command to EASNFW-SENSOR-SHELL.
+#. EASNFW-SENSOR-SHELL interacts with EASNFW-SENSOR as required by the specific
+   issued command. For asynchronous work, EASNFW-SENSOR-SHELL blocks for a
+   certain period of time or until it receives a notification from
+   EASNFW-SENSOR indicating the occurrence of some event.
+#. EASNFW-SENSOR-SHELL pauses all EASNFW-SENSOR threads except its own to avoid
+   unwanted interaction between EASNFW-SENSOR and EASNFW-SENSOR-SHELL, like
+   EASNFW-SENSOR's logs being mixed into the shell output.
+#. EASNFW-SENSOR-SHELL responds to EASNFW-CLI by printing the response.
+#. EASNFW-SENSOR-SHELL prints the shell prompt to indicate to EASNFW-CLI that
+   it is ready to receive a new command.
 
-   * On verification builds, the log buffer should be configured with the
-     largest possible size.
-   * On verification builds, log runtime filtering may be enabled to allow
-     dynamically changing log levels of specific modules, increasing the
-     verbosity of relevant modules and decreasing the verbosity of unrelated
-     modules according to the task in question. The default log level should
-     allow the logging of all events that EASNFW-CLI-PC depends on.
-   * Avoid putting high-severity logs in places of the code that are subject to
-     being executed repeatedly in a very short period of time. That may not
-     always be possible, hence "avoid".
+In some cases, EASNFW-SENSOR-SHELL's response may not contain the information
+EASNFW-CLI is interested in, and EASNFW-CLI will need to search for it in
+EASNFW-SENSOR's logs of relevant events. EASNFW-SENSOR's logs that EASNFW-CLI
+depends on follow a pre-defined format to facilitate that task and avoid
+having such logs modified, moved or removed accidentally:
 
-This is how a typical interaction with EASNFW-SENSOR-CLI usually flows:
+``EASNFW-CLI:EVT:BEGIN EVTNAME=<event_name> [EVTDATA=<data>] EASNFW-CLI:EVT:END``,
 
-#. EASNFW-CLI-PC sends a command to EASNFW-SENSOR-CLI.
-#. EASNFW-SENSOR-CLI interacts with EASNFW-SENSOR as needed according to the
-   received command.
-#. EASNFW-SENSOR-CLI returns a response to EASNFW-CLI-PC. If the command is
-   synchronous, the command execution is considered to be finished at this
-   point.
-#. If the command is asynchronous, EASNFW-CLI-PC keeps watching for
-   EASNFW-SENSOR logs for the relevant events and determine when the command is
-   finished on its own.
+where:
 
-Events that EASNFW-CLI-PC relies on should use a consistent format. This makes
-them easier to parse and helps distinguish them from ordinary logs, reducing
-the chance that they will be changed or removed as routine log messages. Use
-the following format:
+* ``<event_name>``: human-readable name for the event.
+* ``<data>``: optional field containing relevant event data.
 
-``EASNFW:EVT:BEGIN NAME=event_name> ID=<event_id> [DATA=<data>] EASNFW:EVT:END``
+Similarly, EASNFW-CLI's responses also follow a pre-defined format:
 
-Where:
+``EASNFW-CLI:RSP:BEGIN CMD=<command> STATUS=<status> [RSPDATA=<data>] EASNFW-CLI:RSP:END``,
 
-* ``<event_name>`` is a human-readable event name.
-* ``<event_id>`` is a numeric identifier for the event.
-* ``<data>`` is optional and contains relevant event data.
+where:
 
-Similarly, EASNFW-SENSOR-CLI responses to commands have their own format:
-
-``EASNFW:RSP:BEGIN CMD=<command> STATUS=OK|FAIL|NOEXIST [DATA=<data>] EASNFW:RSP:END``
+* ``<command>``: command being responded to, i.e. what was actually typed in to
+  EASNFW_SENSOR-SHELL with arguments stripped out (e.g. if ``print_fw_ver sensor``
+  is entered in the shell, ``<command>`` is set to ``print_fw_ver``).
+* ``<status>``: ``0`` on success, ``1`` on failure.
+* ``<data>``: optional data returned by the command.
 
 .. note::
 
-   EASNFW-SENSOR-CLI responses are only a special type of event.
+   Because EASNFW-CLI depends on specific events in EASNFW-SENSOR's logs, some
+   precautions should be taken to avoid losing important logs. With that in
+   mind, the following is a list of design considerations to allow for the
+   correct functioning of EASNFW-CLI.
 
-EASNFW-SENSOR-CLI Commands
-==========================
+   * On verification builds, the log buffer should be configured with a large
+     size and the maximal log level should be "INFO".
+   * Logs with verbosity equal or higher than the default log level should be
+     avoided in places of the code that are subject to being executed
+     repeatedly in a very short period of time. That may not always be
+     possible, hence "should be avoided".
+   * If a higher verbosity is needed to debug a given issue, the verification
+     image may be temporarily compiled with the maximal log level and the log
+     level of the relevant modules and subsystems set to "DEBUG", keeping in
+     mind that this increases the risk of losing important logs.
 
-``<command> [--]``
+EASNFW-SENSOR-SHELL Commands
+============================
 
-Example Command 1
------------------
+In the commands' definitions below, ``RSPDATA`` is assumed to be abscent from
+the command response unless it is explicitely specified.
 
+.. _shell_cmd_print_fw_ver:
 
+``print_fw_ver``
+----------------
 
-Example Command 2
------------------
+Name
+^^^^
 
+``print_fw_ver`` - print firmware version
 
+Synopsis
+^^^^^^^^
+
+``print_fw_ver FW``
+
+Description
+^^^^^^^^^^^
+
+Prints the version of ``FW`` in the ``RSPDATA`` field of the response formatted
+as ``<MAJOR>.<MINOR>.<PATCH>``, where:
+
+* ``<MAJOR>`` is the value of ``CONFIG_BINDESC_APP_VERSION_MAJOR``,
+* ``<MINOR>`` is the value of ``CONFIG_BINDESC_APP_VERSION_MINOR``, and
+* ``<PATCH>`` is the value of ``CONFIG_BINDESC_APP_VERSION_PATCH``.
+
+Possible values for ``FW``:
+
+* ``sensor``: prints the version of EASNFW-SENSOR.
+* ``cloud``: prints the version of EASNFW-CLOUD.
+
+``fw_img_data``
+---------------
+
+Name
+^^^^
+
+``fw_img_data`` - send firmware image data
+
+Synoposis
+^^^^^^^^^
+
+``fwsensor_img_data FW DATA OFFSET``
+
+Description
+^^^^^^^^^^^
+
+Transfers firmware application image data to be put in ``FW``'s secondary slot
+for firmware upgrades.
+
+``FW``:
+
+* ``sensor``: EASNFW-SENSOR
+* ``cloud``: EASNFW-CLOUD
+
+``DATA``: fixed-length binary data of the firmware application image with a
+fixed number
+
+``OFFSET``: offset indicating where ``DATA`` should be placed in ``FW``'s
+secondary slot.
+
+``fw_upgrade``
+--------------
+
+Name
+^^^^
+
+``fw_upgrade`` - request firmware upgrade
+
+Synoposis
+^^^^^^^^^
+
+``fw_upgrade FW``
+
+Description
+^^^^^^^^^^^
+
+Requests ``FW``'s upgrade based on the image that is in ``FW``'s secondary
+slot. In practice, this marks the image in ``FW``'s secondary slot as pending,
+such that mcuboot will try to upgrade ``FW`` using that image at the next
+reset.
+
+``FW``:
+
+* ``sensor``: EASNFW-SENSOR
+* ``cloud``: EASNFW-CLOUD
+
+``reset``
+---------
+
+Name
+^^^^
+
+``reset FW`` - request a firmware reset
+
+Synoposis
+^^^^^^^^^
+
+``reset FW``
+
+Description
+^^^^^^^^^^^
+
+Requests a ``FW``'s reset.
+
+``FW``:
+
+* ``sensor``: EASNFW-SENSOR
+* ``cloud``: EASNFW-CLOUD
+
+In case of a EASNFW-SENSOR reset, the response to this command needs to be sent
+before EASNFW-SENSOR-SHELL requests the reset. In such case, EASNFW-CLI needs
+to watch for a :ref:`sensor_log_evt_sensor_reset` event to know when the reset
+is complete and only when the shell prompt is printed *after* that event,
+EASNFW-CLI should issue a new command.
 
 EASNFW-SENSOR Logged Events
 ===========================
 
-EASNFW-SENSOR-CLI Response
---------------------------
+.. _sensor_log_evt_sensor_reset:
 
-Event parameters
-^^^^^^^^^^^^^^^^
+EASNFW-SENSOR Reset
+-------------------
 
-* ``<event_name>``: ``EASNFW-SENSOR-CLI Response``
-* ``<event_id>``: ``0``
-* ``<data>``: ``CMD=<command>, RSP=OK|FAIL|NOEXIST, RSPDATA=<response_data>``
+This event indicates that EASNFW-SENSOR has been reset, it is the first thing
+logged by EASNFW-SENSOR's application code.
 
-EASNFW-SENSOR-CLI Ready
------------------------
+Evemt parameters:
 
-This event indicates that EASNFW-SENSOR-CLI is ready to receive a command.
-
-Event parameters
-^^^^^^^^^^^^^^^^
-
-* ``<event_name>``: ``EASNFW-SENSOR-CLI Ready``
-* ``<event_id>``: ``1``
-* ``<data>``: not applicable
-
-Example Event 2
----------------
-
-
+* ``EVTNAME``: ``EASNFW-SENSOR_Reset``
+* ``EVTDATA``: not applicable
 
 mcuboot Verification
 ====================
@@ -120,33 +218,87 @@ mcuboot Verification
 FUOTA
 -----
 
+.. _mcuboot_verif_req001_tc001:
+
 MCUBOOT-REQ-001-TC-001: unsigned image
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Procedure
 """""""""
 
-
+#. Get EASNFW-SENSOR's version
+#. Populate EASNFW-SENSOR's secondary slot with an unsigned image with a known
+   version that is different than the currently running image's one
+#. Request an EASNFW-SENSOR upgrade by marking the image in the secondary slot
+   as pending
+#. Reset EASNFW-SENSOR
+#. Get EASNFW-SENSOR's version
 
 Expected Results
 """"""""""""""""
 
+EASNFW-SENSOR's version reported in the last step is the same as the one
+reported in the first step.
 
+Comments
+""""""""
 
-Dependencies
-""""""""""""
+The expectation for the implementation of this test case is that
+EASNFW-SENSOR's verification image will have a known version, such that
+EASNFW-CLI does not need to dynamically modify the target candidate image's
+version, and will instead use static pre-created images whose versions are also
+known.
 
-EASNFW-SENSOR-CLI events:
+.. _mcuboot_verif_req001_tc002:
 
-* list item 1 (reference to)
-* list item 2
-* etc.
+MCUBOOT-REQ-001-TC-002: image signed with the wrong key
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-EASNFW-SENSOR-CLI commands:
+Procedure
+"""""""""
 
+Follow the procedure in :ref:`mcuboot_verif_req001_tc001`, but use an image
+signed with the wrong key instead of an unsigned image.
 
-EASNFW-SENSOR events:
+Expected Results
+""""""""""""""""
 
+The expected result is the same as in :ref:`mcuboot_verif_req001_tc001`.
+
+.. _mcuboot_verif_req001_tc003:
+
+MCUBOOT-REQ-001-TC-003: image integrity compromised
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+Follow the procedure in :ref:`mcuboot_verif_req001_tc001`, but use an image
+signed with the correct key and with an incorrect magic number instead of an
+unsigned image.
+
+Expected Results
+""""""""""""""""
+
+The expected result is the same as in :ref:`mcuboot_verif_req001_tc001`.
+
+.. _mcuboot_verif_req001_tc004:
+
+MCUBOOT-REQ-001-TC-004: valid image
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+Follow the procedure in :ref:`mcuboot_verif_req001_tc001`, but use a valid
+image (integrity and security uncompromised) instead of an unsigned image.
+
+Expected Results
+""""""""""""""""
+
+EASNFW-SENSOR's version reported in the last step is different than the one
+reported in the first step and equal to the version of the image put in the
+secondary slot.
 
 EASNFW-SENSOR Verification
 ==========================

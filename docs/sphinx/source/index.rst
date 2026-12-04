@@ -12,8 +12,10 @@ EASNFW
    :maxdepth: 2
    :caption: Contents:
 
+   chapters/introduction
    chapters/mcuboot_requirements
    chapters/easnfw_sensor_requirements
    chapters/easnfw_cloud_requirements
+   chapters/verification
    chapters/source_doc
 
