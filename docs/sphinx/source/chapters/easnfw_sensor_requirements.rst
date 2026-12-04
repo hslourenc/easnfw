@@ -1,133 +1,24 @@
-************
-Requirements
-************
-
-Assumptions
-===========
-
-
-
-Scope
-=====
-
-
-
-Common EASNFW-SENSOR and EASNFW-CLOUD Requirements
-==================================================
-
-mcuboot Requirements
-====================
-
-mcuboot is included in both EASNFW-SENSOR and EASNFW-CLOUD, and its
-requirements are common to both its instances.
-
-See `mcuboot docs`_ for more information on how mcuboot works.
-
-.. _mcuboot docs: https://docs.mcuboot.com/design.html
-
-FUOTA Requirements
-------------------
-
-MCUBOOT-REQ-001
-^^^^^^^^^^^^^^^
-
-Requirement Statement
-"""""""""""""""""""""
-
-After a reset, if there is a pending firmware upgrade request in the image-slot
-trailer, mcuboot shall validate the candidate image. If the candidate image
-fails validation, mcuboot shall reject the candidate image and boot the
-existing primary-slot image.
-
-Verification
-""""""""""""
-
-**MCUBOOT-REQ-001-TC-001: unsigned image**
-
-Procedure:
-
-#. **EASNFW-CLI:** Get EASNFW-SENSOR's version
-#. **EASNFW-CLI:** Populate EASNFW-SENSOR's secondary slot with an unsigned
-   image with a version different than the currently running image's one
-#. **EASNFW-CLI:** Mark the image in the secondary slot as pending
-#. **EASNFW-CLI:** Reset EASNFW-SENSOR
-#. **EASNFW-CLI:** Wait until EASNFW-SENSOR is ready to receive commands from
-   EASNFW-CLI
-#. **EASNFW-CLI:** Get EASNFW-SENSOR's version
-
-Expected results:
-
-* EASNFW-SENSOR's version reported in the last step is the same as the one
-  reported in the first step.
-
-Comments:
-
-* The expectation for the implementation of this test case is that
-  EASNFW-SENSOR's HIL image will have a known version, such that EASNFW-CLI
-  does not need to dynamically modify the target candidate image's version, and
-  will instead use static pre-created images whose versions are also known.
-
-**MCUBOOT-REQ-001-TC-002: image signed with the wrong key**
-
-Procedure and expected results are the same as in MCUBOOT-REQ-001-TC-001 but
-the image used for the FUOTA is signed with the wrong key rather than unsigned.
-
-**MCUBOOT-REQ-001-TC-003: image integrity compromised**
-
-Procedure and expected results are the same as in MCUBOOT-REQ-001-TC-001 but
-the image used for the FUOTA is signed with the correct key and has an
-incorrect magic number.
-
-**MCUBOOT-REQ-001-TC-003: valid image**
-
-Procedure is the same as in MCUBOOT-REQ-001-TC-001 but the image used for the
-FUOTA is a valid image (integrity and security uncompromised) and expected
-result is that EASNFW-SENSOR's version reported in the last step is different
-than the version reported in the first step and equal to the version of the
-image put in the secondary slot.
-
-**Commands that need to be exposed by EASNFW-SENSOR:**
-
-* ``get_easnfwsensor_version``: get EASNFW-SENSOR's version
-* ``populate_secondary_slot <img-fragment>``: populate EASNFW-SENSOR's
-  secondary slot with a fragment of the target candidate image
-  (``<img-fragment>``), may need additional arguments to coordinate the
-  transmission of the full image, offsets etc.
-* ``request_upgrade``: mark image in EASNFW-SENSOR's secondary slot as pending
-* ``reset_easnfwsensor``: reset EASNFW-SENSOR
-
-**Events that need to be logged by EASNFW-SENSOR:**
-
-* EASNFW-SENSOR ready to receive commmands from EASNFW-CLI
-
-Comments
-""""""""
-
-The mcuboot instance of EASNFW-CLOUD is expected to work just the same as the
-one of EASNFW-SENSOR, hence only EASNFW-SENSOR's instance takes part in the
-verification.
-
 EASNFW-SENSOR Requirements
-==========================
+**************************
 
 Initialization
---------------
+==============
 
-.. _sensor_req_fimg_confirm:
+.. _sensor_req_img_confirm:
 
 SENSOR-REQ-001: Image Confirmation
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+----------------------------------
 
 Requirement Statement
-"""""""""""""""""""""
+^^^^^^^^^^^^^^^^^^^^^
 
 When EASNFW-SENSOR application code starts executing, EASNFW-SENSOR shall
 confirm the currently running image as confirmed.
 
 Verification
-""""""""""""
+^^^^^^^^^^^^
 
-**SENSOR-REQ-001-TC-001: image unconfirmed**
+**SENSOR-REQ-001-TC-001: image confirmed**
 
 Procedure:
 
@@ -155,8 +46,24 @@ Expected results:
 * EASNFW-SENSOR's version reported after the second reset is the same as the
   one reported after the first reset.
 
+**Commands that need to be exposed by EASNFW-SENSOR:**
+
+* ``get_easnfwsensor_version``: get EASNFW-SENSOR's version
+* ``populate_secondary_slot <img-fragment>``: populate EASNFW-SENSOR's
+  secondary slot with a fragment of the target candidate image
+  (``<img-fragment>``), may need additional arguments to coordinate the
+  transmission of the full image, offsets etc.
+* ``request_upgrade``: mark image in EASNFW-SENSOR's secondary slot as pending
+* ``reset_easnfwsensor``: reset EASNFW-SENSOR
+* ``resume_easnfwsensor``: resume EASNFW-SENSOR after it is ready to receive
+  commands
+
+**Events that need to be logged by EASNFW-SENSOR:**
+
+* EASNFW-SENSOR ready to receive commands from EASNFW-CLI
+
 Comments
-""""""""
+^^^^^^^^
 
 This requirement is needed to prevent mcuboot from trying to roll back to an
 older image at the next reset. See `boot_write_img_confirmed()`_.
@@ -166,21 +73,117 @@ older image at the next reset. See `boot_write_img_confirmed()`_.
 .. _sensor_req_nvs_init:
 
 SENSOR-REQ-002: NVS Initialization
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+----------------------------------
 
 Requirement Statement
-"""""""""""""""""""""
+^^^^^^^^^^^^^^^^^^^^^
 
 After the step specified by :ref:`sensor_req_fimg_confirm`, EASNFW-SENSOR shall
 initialize NVS, and if NVS initialization suceeds, test if NVS can be read from
-and written to by reading :c:enumerator:`EASNFWSENSOR__NVS_ENTRY__RESET_REAS` and
+and written to by reading
+:c:enumerator:`easnfwsensor_nvs_entries.NVS_ENTRY__RESET_REAS` and
 then clearing it, and save the results as described in
-:ref:`src_doc_nvs_init_results`.
+:c:struct:`easnfw_nvs_init_results`.
+
+Verification
+^^^^^^^^^^^^
+
+**SENSOR-REQ-002-TC-001: NVS initialized and reset reason cleared**
+
+Procedure:
+
+#. **EASNFW-CLI:** Set
+   :c:enumerator:`easnfwsensor_nvs_entries.NVS_ENTRY__RESET_REAS` to a known
+   reset reason
+#. **EASNFW-CLI:** Reset EASNFW-SENSOR
+#. **EASNFW-CLI:** Wait until EASNFW-SENSOR is ready to receive commands from
+   EASNFW-CLI
+#. **EASNFW-CLI:** Get EASNFW-SENSOR's :c:struct:`easnfw_nvs_init_results`
+
+Expected results:
+
+* :c:member:`easnfw_nvs_init_results.init_stat`, :c:member:`easnfw_nvs_init_results.rd_stat`,
+  and :c:member:`easnfw_nvs_init_results.wr_stat` indicate success.
+* :c:member:`easnfw_nvs_init_results.reset_reas` is equal to the reset reason set in
+  the first step.
+
+**SENSOR-REQ-002-TC-002: NVS initialization failure**
+
+Procedure:
+
+#. **EASNFW-CLI:** Configure the test fixture so that NVS initialization fails
+#. **EASNFW-CLI:** Reset EASNFW-SENSOR
+#. **EASNFW-CLI:** Wait until EASNFW-SENSOR is ready to receive commands from
+   EASNFW-CLI
+#. **EASNFW-CLI:** Get EASNFW-SENSOR's :c:struct:`easnfw_nvs_init_results`
+
+Expected results:
+
+* :c:member:`easnfw_nvs_init_results.init_stat` indicates failure.
+
+**SENSOR-REQ-002-TC-003: NVS read failure**
+
+Procedure:
+
+#. **EASNFW-CLI:** Configure the test fixture so that reading
+   :c:enumerator:`easnfwsensor_nvs_entries.NVS_ENTRY__RESET_REAS` fails
+#. **EASNFW-CLI:** Reset EASNFW-SENSOR
+#. **EASNFW-CLI:** Wait until EASNFW-SENSOR is ready to receive commands from
+   EASNFW-CLI
+#. **EASNFW-CLI:** Get EASNFW-SENSOR's :c:struct:`easnfw_nvs_init_results`
+
+Expected results:
+
+* :c:member:`easnfw_nvs_init_results.init_stat` indicates success.
+* :c:member:`easnfw_nvs_init_results.rd_stat` indicates failure.
+
+**SENSOR-REQ-002-TC-004: NVS write failure**
+
+Procedure:
+
+#. **EASNFW-CLI:** Set
+   :c:enumerator:`easnfwsensor_nvs_entries.NVS_ENTRY__RESET_REAS` to a known
+   reset reason
+#. **EASNFW-CLI:** Configure the test fixture so that clearing
+   :c:enumerator:`easnfwsensor_nvs_entries.NVS_ENTRY__RESET_REAS` fails
+#. **EASNFW-CLI:** Reset EASNFW-SENSOR
+#. **EASNFW-CLI:** Wait until EASNFW-SENSOR is ready to receive commands from
+   EASNFW-CLI
+#. **EASNFW-CLI:** Get EASNFW-SENSOR's :c:struct:`easnfw_nvs_init_results`
+
+Expected results:
+
+* :c:member:`easnfw_nvs_init_results.init_stat` indicates success.
+* :c:member:`easnfw_nvs_init_results.rd_stat` indicates success.
+* :c:member:`easnfw_nvs_init_results.wr_stat` indicates failure.
+* :c:member:`easnfw_nvs_init_results.reset_reas` is equal to the reset reason set in
+  the first step.
+
+**Commands that need to be exposed by EASNFW-SENSOR:**
+
+* ``set_nvs_entry <entry> <value>``: set an NVS entry to a value
+* ``set_nvs_test_failure <operation>``: configure the test fixture to fail the
+  specified NVS operation (initialization, read, or write)
+* ``reset_easnfwsensor``: reset EASNFW-SENSOR
+* ``get_nvs_init_results``: get the saved :c:struct:`easnfw_nvs_init_results`
+
+**Events that need to be logged by EASNFW-SENSOR:**
+
+* EASNFW-SENSOR ready to receive commands from EASNFW-CLI
+
+Comments
+^^^^^^^^
+
+The test fixture needs to support setting the reset reason, forcing NVS
+initialization, read, and write failures, and retrieving the saved
+:c:struct:`easnfw_nvs_init_results`. The write-failure test also assumes the
+reset-reason entry remains present when clearing it fails.
+
 
 .. _sensor_req_mass_storage_init:
 
 SENSOR-REQ-003: Mass Storage Initialization
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+-------------------------------------------
 
 After the step specified by :ref:`sensor_req_nvs_init`, EASNFW-SENSOR shall
 initialize Mass Storage, test if Mass Storage can be read from and written to,
@@ -241,7 +244,7 @@ and save the results as described in
    SENSOR-REQ-008: UTC Time Synchronization
    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-   If LTE-M initialization and internet connection succeeds, EASNFW-SESNSOR shall
+   If LTE-M initialization and internet connection succeeds, EASNFW-SENSOR shall
    request EASNFW-CLOUD to obtain UTC time.
 
    If UTC time obtaining fails because of a transient issue, EASNFW-SENSOR shall

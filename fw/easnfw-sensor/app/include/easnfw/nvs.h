@@ -14,13 +14,13 @@ enum easnfwsensor_nvs_entries {
      * EASNFW-SENSOR's application logic (unexpected reset), and was likely due
      * to a hard fault.
      */
-    EASNFWSENSOR__NVS_ENTRY__RESET_REAS = 0
+    NVS_ENTRY__RESET_REAS = 0
 };
 
 /**
  * @brief Stores NVS initialization results.
  */
-struct nvs_init_results {
+struct easnfw_nvs_init_results {
     /** Result of NVS initialization. */
     int init_stat;
 
