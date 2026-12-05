@@ -99,12 +99,11 @@ Synopsis
 Description
 ^^^^^^^^^^^
 
-Prints the version of ``FW`` in the ``RSPDATA`` field of the response formatted
-as ``<MAJOR>.<MINOR>.<PATCH>``, where:
+Prints ``FW``'s ``APP_VERSION_STRING`` in the ``RSPDATA`` field of the
+response. ``APP_VERSION_STRING`` is derived from the application-root
+``VERSION`` file, see `Application version management`_ for more information.
 
-* ``<MAJOR>`` is the value of ``CONFIG_BINDESC_APP_VERSION_MAJOR``,
-* ``<MINOR>`` is the value of ``CONFIG_BINDESC_APP_VERSION_MINOR``, and
-* ``<PATCH>`` is the value of ``CONFIG_BINDESC_APP_VERSION_PATCH``.
+.. _Application version management: https://docs.zephyrproject.org/4.4.2/build/version/index.html
 
 Possible values for ``FW``:
 
@@ -212,101 +211,13 @@ Evemt parameters:
 * ``EVTNAME``: ``EASNFW-SENSOR_Reset``
 * ``EVTDATA``: not applicable
 
-mcuboot Verification
-====================
+EASNFW-CLOUD Reset
+-------------------
 
-FUOTA
------
+This event indicates that EASNFW-CLOUD has been reset, it is the first thing
+logged by EASNFW-CLOUD's application code.
 
-.. _mcuboot_verif_req001_tc001:
+Evemt parameters:
 
-MCUBOOT-REQ-001-TC-001: unsigned image
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-Procedure
-"""""""""
-
-#. Get EASNFW-SENSOR's version
-#. Populate EASNFW-SENSOR's secondary slot with an unsigned image with a known
-   version that is different than the currently running image's one
-#. Request an EASNFW-SENSOR upgrade by marking the image in the secondary slot
-   as pending
-#. Reset EASNFW-SENSOR
-#. Get EASNFW-SENSOR's version
-
-Expected Results
-""""""""""""""""
-
-EASNFW-SENSOR's version reported in the last step is the same as the one
-reported in the first step.
-
-Comments
-""""""""
-
-The expectation for the implementation of this test case is that
-EASNFW-SENSOR's verification image will have a known version, such that
-EASNFW-CLI does not need to dynamically modify the target candidate image's
-version, and will instead use static pre-created images whose versions are also
-known.
-
-.. _mcuboot_verif_req001_tc002:
-
-MCUBOOT-REQ-001-TC-002: image signed with the wrong key
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-Procedure
-"""""""""
-
-Follow the procedure in :ref:`mcuboot_verif_req001_tc001`, but use an image
-signed with the wrong key instead of an unsigned image.
-
-Expected Results
-""""""""""""""""
-
-The expected result is the same as in :ref:`mcuboot_verif_req001_tc001`.
-
-.. _mcuboot_verif_req001_tc003:
-
-MCUBOOT-REQ-001-TC-003: image integrity compromised
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-Procedure
-"""""""""
-
-Follow the procedure in :ref:`mcuboot_verif_req001_tc001`, but use an image
-signed with the correct key and with an incorrect magic number instead of an
-unsigned image.
-
-Expected Results
-""""""""""""""""
-
-The expected result is the same as in :ref:`mcuboot_verif_req001_tc001`.
-
-.. _mcuboot_verif_req001_tc004:
-
-MCUBOOT-REQ-001-TC-004: valid image
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-Procedure
-"""""""""
-
-Follow the procedure in :ref:`mcuboot_verif_req001_tc001`, but use a valid
-image (integrity and security uncompromised) instead of an unsigned image.
-
-Expected Results
-""""""""""""""""
-
-EASNFW-SENSOR's version reported in the last step is different than the one
-reported in the first step and equal to the version of the image put in the
-secondary slot.
-
-EASNFW-SENSOR Verification
-==========================
-
-
-
-EASNFW-CLOUD Verification
-=========================
-
-
-
+* ``EVTNAME``: ``EASNFW-CLOUD_Reset``
+* ``EVTDATA``: not applicable

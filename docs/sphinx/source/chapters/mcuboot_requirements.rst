@@ -26,7 +26,28 @@ existing primary-slot image.
 Verification
 ^^^^^^^^^^^^
 
+The expectation for the implementation of this requirement's test cases is that
+the images used as candidate images for firmware upgrade will be pre-created
+images with known versions to allow EASNFW-CLI to compare expected versus
+actual versions and determine the results of the test cases. With that purpose,
+those images are created with the following values for the different version
+information fields of the application-root ``VERSION`` file:
+
+.. code-block::
+
+   VERSION_MAJOR = 1
+   VERSION_MINOR = 2
+   PATCHLEVEL = 3
+   VERSION_TWEAK = 4
+   EXTRAVERSION = verif
+
+This should yield an ``APP_VERSION_STRING`` value of ``1.2.3-verif``.
+
 * :ref:`mcuboot_verif_req001_tc001`
 * :ref:`mcuboot_verif_req001_tc002`
 * :ref:`mcuboot_verif_req001_tc003`
 * :ref:`mcuboot_verif_req001_tc004`
+* :ref:`mcuboot_verif_req001_tc005`
+* :ref:`mcuboot_verif_req001_tc006`
+* :ref:`mcuboot_verif_req001_tc007`
+* :ref:`mcuboot_verif_req001_tc008`

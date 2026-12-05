@@ -17,5 +17,6 @@ EASNFW
    chapters/easnfw_sensor_requirements
    chapters/easnfw_cloud_requirements
    chapters/verification
+   chapters/test_cases
    chapters/source_doc
 
