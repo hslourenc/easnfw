@@ -39,9 +39,14 @@ information fields of the application-root ``VERSION`` file:
    VERSION_MINOR = 2
    PATCHLEVEL = 3
    VERSION_TWEAK = 4
-   EXTRAVERSION = verif
+   EXTRAVERSION = mcubootreq001
 
-This should yield an ``APP_VERSION_STRING`` value of ``1.2.3-verif``.
+This should yield an ``APP_VERSION_STRING`` value of ``1.2.3-mcubootreq001``.
+
+See `Application version management`_ for more information on application
+versioning.
+
+.. _Application version management: https://docs.zephyrproject.org/4.4.2/build/version/index.html
 
 * :ref:`mcuboot_verif_req001_tc001`
 * :ref:`mcuboot_verif_req001_tc002`
