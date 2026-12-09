@@ -8,6 +8,9 @@ Initialization
 EASNFW-SENSOR-REQ-001: Image Validation
 ---------------------------------------
 
+Requirement Statement
+^^^^^^^^^^^^^^^^^^^^^
+
 After a reset, if there is a pending firmware upgrade request in the image-slot
 trailer, mcuboot shall validate the candidate image. If the candidate image
 fails validation, mcuboot shall reject the candidate image and boot
@@ -26,53 +29,107 @@ Verification
 EASNFW-SENSOR-REQ-002: IFL Initialization
 -----------------------------------------
 
-When EASFW-SENSOR is booted, :ref:`sensor_req_env_sensor_init`, EASNFW-SENSOR
-shall:
+Requirement Statement
+^^^^^^^^^^^^^^^^^^^^^
 
-#. initialize IFL and store the result to ``ifl_init_status``
+When mcuboot boots EASNFW-SENSOR, :ref:`sensor_req_env_sensor_init`, the
+Manager module shall:
+
+#. initialize IFL and update ``ifl_init_status``
+#. request an IFL transaction to send the ``IFL_CMD_FW_INFO`` command to
+   EASNFW-CLOUD
+#. update ``easnfw_cloud_acked_ifl_cmd_fw_info``,
+   ``easnfw_cloud_accepted_ifl_cmd_fw_info`` and
+   ``easnfw_cloud_responded_ifl_cmd_fw_info`` according to the results of the
+   transaction
+#. if EASNFW-CLOUD responded to the command:
+
+   #. update ``easnfw_cloud_ver`` and ``nrf9151_resetreas`` with the contents
+      of EASNFW-CLOUD's response
+
+#. else:
+   
+   #.  set ``enter_diag_state_reas`` to ``IFL_INIT_FAILED`` and enter
+       diagnostic state
+
+
+
 #. set ``easnfw_cloud_acked_ifl_cmd``, ``easnfw_cloud_accepted_ifl_cmd``
    and ``easnfw_cloud_responded_ifl_cmd`` to ``false``
 #. set ``ifl_cmd_retry_cnt`` to ``0``
-#. **Send IFL_CMD_FW_INFO Loop**: send the ``IFL_CMD_FW_INFO`` command to
-   EASNFW-CLOUD
-#. if the command is acknowledged and the ACK status indicates that the command
-   was accepted:
+#. **Send IFL_CMD_FW_INFO Loop**: add ``IFL_CMD_FW_INFO`` to IFL's transmission
+   buffer
+#. if the IFL module reports that the command was sent within
+   ``CONFIG_IFL_CMD_HANDLED_TIMEOUT`` seconds:
 
-   #. set ``easnfw_cloud_acked_ifl_cmd`` and ``easnfw_cloud_accepted_ifl_cmd``
-      to ``true``
-   #. if the response is received within ``CONFIG_IFL_CMD_FW_INFO_TIMEOUT``
-      seconds:
+   #. update ``easnfw_cloud_acked_ifl_cmd``, ``easnfw_cloud_accepted_ifl_cmd``
+      and ``easnfw_cloud_responded_ifl_cmd``
 
-      #. set ``easnfw_cloud_responded_ifl_cmd`` to ``true``
-      #. update ``easnfw_cloud_ver`` and ``nrf9151_resetreas`` with
-         EASNFW-CLOUD's response
-   
+   #. if the command is acknowledged and the ACK status indicates that the
+      command was accepted:
+
+      #. set ``easnfw_cloud_acked_ifl_cmd`` and ``easnfw_cloud_accepted_ifl_cmd``
+         to ``true``
+      #. if the response is received within ``CONFIG_IFL_CMD_FW_INFO_TIMEOUT``
+         seconds:
+
+         #. set ``easnfw_cloud_responded_ifl_cmd`` to ``true``
+         #. update ``easnfw_cloud_ver`` and ``nrf9151_resetreas`` with
+            EASNFW-CLOUD's response
+      
+      #. else:
+
+         #. if ``ifl_cmd_retry_cnt > CONFIG_IFL_CMD_FW_INFO_MAX_RETRY`` times:
+
+            #. set ``enter_diag_state_reas`` to ``IFL_INIT_FAILED``
+            #. enter diagnostic state
+         
+         #. else:
+
+            #. increment ``ifl_cmd_retry_cnt`` and go to **Send IFL_CMD_FW_INFO
+               Loop**
+
+   #. if the command is acknowledged and the ACK status indicates that the command
+      was not accepted:
+
+      #. enter diagnostic state
+
    #. else:
 
       #. if ``ifl_cmd_retry_cnt > CONFIG_IFL_CMD_FW_INFO_MAX_RETRY`` times:
 
-         #. raise fatal failure (TBD)
-      
+         #. set ``enter_diag_state_reas`` to ``IFL_INIT_FAILED``
+         #. enter diagnostic state
+
       #. else:
 
          #. increment ``ifl_cmd_retry_cnt`` and go to **Send IFL_CMD_FW_INFO
             Loop**
 
-#. if the command is acknowledged and the ACK status indicates that the command
-   was not accepted:
+#. else:
 
-   #. raise fatal failure (TBD)
+   #. set ``enter_diag_state_reas`` to ``IFL_INIT_FAILED``
+   #. enter diagnostic state
 
-#. else (command not acknowledged):
+Comments
+^^^^^^^^
 
-   #. if ``ifl_cmd_retry_cnt > CONFIG_IFL_CMD_FW_INFO_MAX_RETRY`` times:
+One send of an IFL command already accounts for IFL's internal retry logic if
+the command is not acknowledged. This means that, "command not acknowledged" on
+the requirement statemen means that none of IFL's attempts to deliver the
+command for one send was acknowledged.
 
-      #. raise fatal failure (TBD)
+Verification
+^^^^^^^^^^^^
 
-   #. else:
+Diagnostic
+==========
 
-      #. increment ``ifl_cmd_retry_cnt`` and go to **Send IFL_CMD_FW_INFO
-         Loop**
+EASNFW-SENSOR-REQ-003: Diagnostic State
+---------------------------------------
+
+
+
 
 
 ..
