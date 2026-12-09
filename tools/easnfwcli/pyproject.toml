@@ -14,5 +14,5 @@ easnfwcli = "easnfwcli:main"
 
 [tool.setuptools]
 py-modules = ["easnfwcli", "common_prepare", "common_post", "candidate",
-              "mcuboot_req_001_tc001", "mcuboot_req_001_tc002",
-              "mcuboot_req_001_tc003", "mcuboot_req_001_tc004"]
+              "easnfw_sensor_req_001_tc_001", "easnfw_sensor_req_001_tc_002",
+              "easnfw_sensor_req_001_tc_003", "easnfw_sensor_req_001_tc_004"]

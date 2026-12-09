@@ -21,7 +21,7 @@ from serial.tools import list_ports
 import common_post
 import common_prepare
 
-CASES = tuple(f"mcuboot-req-001-tc{i:03d}" for i in range(1, 5))
+CASES = tuple(f"easnfw-sensor-req-001-tc-{i:03d}" for i in range(1, 5))
 CANDIDATE_VERSION = "1.2.3-mcubootreq001"
 PROMPT = b"uart:~$ "
 RESET_EVENT = b"EASNFW-CLI:EVT:BEGIN EVTNAME=EASNFW-SENSOR_Reset EASNFW-CLI:EVT:END"

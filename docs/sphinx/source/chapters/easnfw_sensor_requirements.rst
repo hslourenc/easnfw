@@ -5,192 +5,223 @@ EASNFW-SENSOR Requirements
 Initialization
 ==============
 
-.. _sensor_req_img_confirm:
+EASNFW-SENSOR-REQ-001: Image Validation
+---------------------------------------
 
-SENSOR-REQ-001: Image Confirmation
-----------------------------------
+After a reset, if there is a pending firmware upgrade request in the image-slot
+trailer, mcuboot shall validate the candidate image. If the candidate image
+fails validation, mcuboot shall reject the candidate image and boot
+EASNFW-SENSOR from the existing primary-slot image. If the candidate image
+passes validation, mcuboot shall boot EASNFW-SENSOR from the candidate image.
 
-Requirement Statement
-^^^^^^^^^^^^^^^^^^^^^
+See `mcuboot docs`_ for more information on how mcuboot works.
 
-When EASNFW-SENSOR application code starts executing, EASNFW-SENSOR shall
-confirm the currently running image as confirmed.
-
-Verification
-^^^^^^^^^^^^
-
-**SENSOR-REQ-001-TC-001: image confirmed**
-
-Procedure:
-
-#. **EASNFW-CLI:** Get EASNFW-SENSOR's version.
-#. **EASNFW-CLI:** Populate EASNFW-SENSOR's secondary slot with a valid image
-   with a version different than the currently running image's one
-#. **EASNFW-CLI:** Mark the image in the secondary slot as pending
-#. **EASNFW-CLI:** Reset EASNFW-SENSOR
-#. **EASNFW-CLI:** Wait until EASNFW-SENSOR is ready to receive commands from
-   EASNFW-CLI
-#. **EASNFW-CLI:** Get EASNFW-SENSOR's version
-#. **EASNFW-CLI:** Resume EASNFW-SENSOR
-#. **EASNFW-CLI:** Wait 5 seconds (enough for EASNFW-SENSOR to confirm the new
-   image)
-#. **EASNFW-CLI:** Reset EASNFW-SENSOR
-#. **EASNFW-CLI:** Wait until EASNFW-SENSOR is ready to receive commands from
-   EASNFW-CLI
-#. **EASNFW-CLI:** Get EASNFW-SENSOR's version
-
-Expected results:
-
-* EASNFW-SENSOR's version reported after the first reset is different than the
-  one reported before the first reset and equal to the version of the image put
-  in the secondary slot.
-* EASNFW-SENSOR's version reported after the second reset is the same as the
-  one reported after the first reset.
-
-**Commands that need to be exposed by EASNFW-SENSOR:**
-
-* ``get_easnfwsensor_version``: get EASNFW-SENSOR's version
-* ``populate_secondary_slot <img-fragment>``: populate EASNFW-SENSOR's
-  secondary slot with a fragment of the target candidate image
-  (``<img-fragment>``), may need additional arguments to coordinate the
-  transmission of the full image, offsets etc.
-* ``request_upgrade``: mark image in EASNFW-SENSOR's secondary slot as pending
-* ``reset_easnfwsensor``: reset EASNFW-SENSOR
-* ``resume_easnfwsensor``: resume EASNFW-SENSOR after it is ready to receive
-  commands
-
-**Events that need to be logged by EASNFW-SENSOR:**
-
-* EASNFW-SENSOR ready to receive commands from EASNFW-CLI
-
-Comments
-^^^^^^^^
-
-This requirement is needed to prevent mcuboot from trying to roll back to an
-older image at the next reset. See `boot_write_img_confirmed()`_.
-
-.. _boot_write_img_confirmed(): https://docs.zephyrproject.org/latest/doxygen/html/group__mcuboot__api.html#ga95ccc9e1c7460fec16b9ce9ac8ad7a72
-
-.. _sensor_req_nvs_init:
-
-SENSOR-REQ-002: NVS Initialization
-----------------------------------
-
-Requirement Statement
-^^^^^^^^^^^^^^^^^^^^^
-
-After the step specified by :ref:`sensor_req_img_confirm`, EASNFW-SENSOR shall
-initialize NVS, and if NVS initialization suceeds, test if NVS can be read from
-and written to by reading
-:c:enumerator:`easnfwsensor_nvs_entries.NVS_ENTRY__RESET_REAS` and
-then clearing it, and save the results as described in
-:c:struct:`easnfw_nvs_init_results`.
+.. _mcuboot docs: https://docs.mcuboot.com/design.html
 
 Verification
 ^^^^^^^^^^^^
 
-**SENSOR-REQ-002-TC-001: NVS initialized and reset reason cleared**
-
-Procedure:
-
-#. **EASNFW-CLI:** Set
-   :c:enumerator:`easnfwsensor_nvs_entries.NVS_ENTRY__RESET_REAS` to a known
-   reset reason
-#. **EASNFW-CLI:** Reset EASNFW-SENSOR
-#. **EASNFW-CLI:** Wait until EASNFW-SENSOR is ready to receive commands from
-   EASNFW-CLI
-#. **EASNFW-CLI:** Get EASNFW-SENSOR's :c:struct:`easnfw_nvs_init_results`
-
-Expected results:
-
-* :c:member:`easnfw_nvs_init_results.init_stat`, :c:member:`easnfw_nvs_init_results.rd_stat`,
-  and :c:member:`easnfw_nvs_init_results.wr_stat` indicate success.
-* :c:member:`easnfw_nvs_init_results.reset_reas` is equal to the reset reason set in
-  the first step.
-
-**SENSOR-REQ-002-TC-002: NVS initialization failure**
-
-Procedure:
-
-#. **EASNFW-CLI:** Configure the test fixture so that NVS initialization fails
-#. **EASNFW-CLI:** Reset EASNFW-SENSOR
-#. **EASNFW-CLI:** Wait until EASNFW-SENSOR is ready to receive commands from
-   EASNFW-CLI
-#. **EASNFW-CLI:** Get EASNFW-SENSOR's :c:struct:`easnfw_nvs_init_results`
-
-Expected results:
-
-* :c:member:`easnfw_nvs_init_results.init_stat` indicates failure.
-
-**SENSOR-REQ-002-TC-003: NVS read failure**
-
-Procedure:
-
-#. **EASNFW-CLI:** Configure the test fixture so that reading
-   :c:enumerator:`easnfwsensor_nvs_entries.NVS_ENTRY__RESET_REAS` fails
-#. **EASNFW-CLI:** Reset EASNFW-SENSOR
-#. **EASNFW-CLI:** Wait until EASNFW-SENSOR is ready to receive commands from
-   EASNFW-CLI
-#. **EASNFW-CLI:** Get EASNFW-SENSOR's :c:struct:`easnfw_nvs_init_results`
-
-Expected results:
-
-* :c:member:`easnfw_nvs_init_results.init_stat` indicates success.
-* :c:member:`easnfw_nvs_init_results.rd_stat` indicates failure.
-
-**SENSOR-REQ-002-TC-004: NVS write failure**
-
-Procedure:
-
-#. **EASNFW-CLI:** Set
-   :c:enumerator:`easnfwsensor_nvs_entries.NVS_ENTRY__RESET_REAS` to a known
-   reset reason
-#. **EASNFW-CLI:** Configure the test fixture so that clearing
-   :c:enumerator:`easnfwsensor_nvs_entries.NVS_ENTRY__RESET_REAS` fails
-#. **EASNFW-CLI:** Reset EASNFW-SENSOR
-#. **EASNFW-CLI:** Wait until EASNFW-SENSOR is ready to receive commands from
-   EASNFW-CLI
-#. **EASNFW-CLI:** Get EASNFW-SENSOR's :c:struct:`easnfw_nvs_init_results`
-
-Expected results:
-
-* :c:member:`easnfw_nvs_init_results.init_stat` indicates success.
-* :c:member:`easnfw_nvs_init_results.rd_stat` indicates success.
-* :c:member:`easnfw_nvs_init_results.wr_stat` indicates failure.
-* :c:member:`easnfw_nvs_init_results.reset_reas` is equal to the reset reason set in
-  the first step.
-
-**Commands that need to be exposed by EASNFW-SENSOR:**
-
-* ``set_nvs_entry <entry> <value>``: set an NVS entry to a value
-* ``set_nvs_test_failure <operation>``: configure the test fixture to fail the
-  specified NVS operation (initialization, read, or write)
-* ``reset_easnfwsensor``: reset EASNFW-SENSOR
-* ``get_nvs_init_results``: get the saved :c:struct:`easnfw_nvs_init_results`
-
-**Events that need to be logged by EASNFW-SENSOR:**
-
-* EASNFW-SENSOR ready to receive commands from EASNFW-CLI
-
-Comments
-^^^^^^^^
-
-The test fixture needs to support setting the reset reason, forcing NVS
-initialization, read, and write failures, and retrieving the saved
-:c:struct:`easnfw_nvs_init_results`. The write-failure test also assumes the
-reset-reason entry remains present when clearing it fails.
-
-
-.. _sensor_req_mass_storage_init:
-
-SENSOR-REQ-003: Mass Storage Initialization
--------------------------------------------
-
-After the step specified by :ref:`sensor_req_nvs_init`, EASNFW-SENSOR shall
-initialize Mass Storage, test if Mass Storage can be read from and written to,
-and save the results as described in 
+* :ref:`easnfw_sensor_req_001`
 
 ..
+   SENSOR-REQ-001: IFL Initialization
+   ----------------------------------
+
+   When EASFW-SENSOR application starts, :ref:`sensor_req_env_sensor_init`,
+   EASNFW-SENSOR shall initialize the Inter-Firmware Link UART port/device, test communication
+   with EASNFW-CLOUD by trying to obtain EASNFW-CLOUD's version and the value of
+   nRF9151's RESETREAS register through Inter-Firmware Link up to 10 times, and save the results
+   as specified in :ref:`aux_ifl_init_status`.
+
+   EASNFW-SENSOR shall wait :math:`t=c` seconds between each attempt, where
+   :math:`c` is the attempts count (how many attempts have been made).
+
+..
+   .. _sensor_req_img_confirm:
+
+   SENSOR-REQ-001: Image Confirmation
+   ----------------------------------
+
+   Requirement Statement
+   ^^^^^^^^^^^^^^^^^^^^^
+
+   When EASNFW-SENSOR application code starts executing, EASNFW-SENSOR shall mark
+   the currently running image as confirmed.
+
+   Verification
+   ^^^^^^^^^^^^
+
+   **SENSOR-REQ-001-TC-001: image confirmed**
+
+   Procedure:
+
+   #. **EASNFW-CLI:** Get EASNFW-SENSOR's version.
+   #. **EASNFW-CLI:** Populate EASNFW-SENSOR's secondary slot with a valid image
+      with a version different than the currently running image's one
+   #. **EASNFW-CLI:** Mark the image in the secondary slot as pending
+   #. **EASNFW-CLI:** Reset EASNFW-SENSOR
+   #. **EASNFW-CLI:** Wait until EASNFW-SENSOR is ready to receive commands from
+      EASNFW-CLI
+   #. **EASNFW-CLI:** Get EASNFW-SENSOR's version
+   #. **EASNFW-CLI:** Resume EASNFW-SENSOR
+   #. **EASNFW-CLI:** Wait 5 seconds (enough for EASNFW-SENSOR to confirm the new
+      image)
+   #. **EASNFW-CLI:** Reset EASNFW-SENSOR
+   #. **EASNFW-CLI:** Wait until EASNFW-SENSOR is ready to receive commands from
+      EASNFW-CLI
+   #. **EASNFW-CLI:** Get EASNFW-SENSOR's version
+
+   Expected results:
+
+   * EASNFW-SENSOR's version reported after the first reset is different than the
+   one reported before the first reset and equal to the version of the image put
+   in the secondary slot.
+   * EASNFW-SENSOR's version reported after the second reset is the same as the
+   one reported after the first reset.
+
+   **Commands that need to be exposed by EASNFW-SENSOR:**
+
+   * ``get_easnfwsensor_version``: get EASNFW-SENSOR's version
+   * ``populate_secondary_slot <img-fragment>``: populate EASNFW-SENSOR's
+   secondary slot with a fragment of the target candidate image
+   (``<img-fragment>``), may need additional arguments to coordinate the
+   transmission of the full image, offsets etc.
+   * ``request_upgrade``: mark image in EASNFW-SENSOR's secondary slot as pending
+   * ``reset_easnfwsensor``: reset EASNFW-SENSOR
+   * ``resume_easnfwsensor``: resume EASNFW-SENSOR after it is ready to receive
+   commands
+
+   **Events that need to be logged by EASNFW-SENSOR:**
+
+   * EASNFW-SENSOR ready to receive commands from EASNFW-CLI
+
+   Comments
+   ^^^^^^^^
+
+   This requirement is needed to prevent mcuboot from trying to roll back to an
+   older image at the next reset. See `boot_write_img_confirmed()`_.
+
+   .. _boot_write_img_confirmed(): https://docs.zephyrproject.org/latest/doxygen/html/group__mcuboot__api.html#ga95ccc9e1c7460fec16b9ce9ac8ad7a72
+
+   .. _sensor_req_nvs_init:
+
+   SENSOR-REQ-002: NVS Initialization
+   ----------------------------------
+
+   Requirement Statement
+   ^^^^^^^^^^^^^^^^^^^^^
+
+   After the step specified by :ref:`sensor_req_img_confirm`, EASNFW-SENSOR shall
+   initialize NVS, and if NVS initialization suceeds, test if NVS can be read from
+   and written to by reading
+   :c:enumerator:`easnfwsensor_nvs_entries.NVS_ENTRY__RESET_REAS` and
+   then clearing it, and save the results as described in
+   :c:struct:`easnfw_nvs_init_results`.
+
+   Verification
+   ^^^^^^^^^^^^
+
+   **SENSOR-REQ-002-TC-001: NVS initialized and reset reason cleared**
+
+   Procedure:
+
+   #. **EASNFW-CLI:** Set
+      :c:enumerator:`easnfwsensor_nvs_entries.NVS_ENTRY__RESET_REAS` to a known
+      reset reason
+   #. **EASNFW-CLI:** Reset EASNFW-SENSOR
+   #. **EASNFW-CLI:** Wait until EASNFW-SENSOR is ready to receive commands from
+      EASNFW-CLI
+   #. **EASNFW-CLI:** Get EASNFW-SENSOR's :c:struct:`easnfw_nvs_init_results`
+
+   Expected results:
+
+   * :c:member:`easnfw_nvs_init_results.init_stat`, :c:member:`easnfw_nvs_init_results.rd_stat`,
+   and :c:member:`easnfw_nvs_init_results.wr_stat` indicate success.
+   * :c:member:`easnfw_nvs_init_results.reset_reas` is equal to the reset reason set in
+   the first step.
+
+   **SENSOR-REQ-002-TC-002: NVS initialization failure**
+
+   Procedure:
+
+   #. **EASNFW-CLI:** Configure the test fixture so that NVS initialization fails
+   #. **EASNFW-CLI:** Reset EASNFW-SENSOR
+   #. **EASNFW-CLI:** Wait until EASNFW-SENSOR is ready to receive commands from
+      EASNFW-CLI
+   #. **EASNFW-CLI:** Get EASNFW-SENSOR's :c:struct:`easnfw_nvs_init_results`
+
+   Expected results:
+
+   * :c:member:`easnfw_nvs_init_results.init_stat` indicates failure.
+
+   **SENSOR-REQ-002-TC-003: NVS read failure**
+
+   Procedure:
+
+   #. **EASNFW-CLI:** Configure the test fixture so that reading
+      :c:enumerator:`easnfwsensor_nvs_entries.NVS_ENTRY__RESET_REAS` fails
+   #. **EASNFW-CLI:** Reset EASNFW-SENSOR
+   #. **EASNFW-CLI:** Wait until EASNFW-SENSOR is ready to receive commands from
+      EASNFW-CLI
+   #. **EASNFW-CLI:** Get EASNFW-SENSOR's :c:struct:`easnfw_nvs_init_results`
+
+   Expected results:
+
+   * :c:member:`easnfw_nvs_init_results.init_stat` indicates success.
+   * :c:member:`easnfw_nvs_init_results.rd_stat` indicates failure.
+
+   **SENSOR-REQ-002-TC-004: NVS write failure**
+
+   Procedure:
+
+   #. **EASNFW-CLI:** Set
+      :c:enumerator:`easnfwsensor_nvs_entries.NVS_ENTRY__RESET_REAS` to a known
+      reset reason
+   #. **EASNFW-CLI:** Configure the test fixture so that clearing
+      :c:enumerator:`easnfwsensor_nvs_entries.NVS_ENTRY__RESET_REAS` fails
+   #. **EASNFW-CLI:** Reset EASNFW-SENSOR
+   #. **EASNFW-CLI:** Wait until EASNFW-SENSOR is ready to receive commands from
+      EASNFW-CLI
+   #. **EASNFW-CLI:** Get EASNFW-SENSOR's :c:struct:`easnfw_nvs_init_results`
+
+   Expected results:
+
+   * :c:member:`easnfw_nvs_init_results.init_stat` indicates success.
+   * :c:member:`easnfw_nvs_init_results.rd_stat` indicates success.
+   * :c:member:`easnfw_nvs_init_results.wr_stat` indicates failure.
+   * :c:member:`easnfw_nvs_init_results.reset_reas` is equal to the reset reason set in
+   the first step.
+
+   **Commands that need to be exposed by EASNFW-SENSOR:**
+
+   * ``set_nvs_entry <entry> <value>``: set an NVS entry to a value
+   * ``set_nvs_test_failure <operation>``: configure the test fixture to fail the
+   specified NVS operation (initialization, read, or write)
+   * ``reset_easnfwsensor``: reset EASNFW-SENSOR
+   * ``get_nvs_init_results``: get the saved :c:struct:`easnfw_nvs_init_results`
+
+   **Events that need to be logged by EASNFW-SENSOR:**
+
+   * EASNFW-SENSOR ready to receive commands from EASNFW-CLI
+
+   Comments
+   ^^^^^^^^
+
+   The test fixture needs to support setting the reset reason, forcing NVS
+   initialization, read, and write failures, and retrieving the saved
+   :c:struct:`easnfw_nvs_init_results`. The write-failure test also assumes the
+   reset-reason entry remains present when clearing it fails.
+
+
+   .. _sensor_req_mass_storage_init:
+
+   SENSOR-REQ-003: Mass Storage Initialization
+   -------------------------------------------
+
+   After the step specified by :ref:`sensor_req_nvs_init`, EASNFW-SENSOR shall
+   initialize Mass Storage, test if Mass Storage can be read from and written to,
+   and save the results as described in 
+
    .. _sensor_req_audio_sensor_init:
 
    SENSOR-REQ-004: Audio Sensor Initialization

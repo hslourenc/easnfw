@@ -138,10 +138,10 @@ To use EASNFW-CLI, from the repository root:
 
 Currently supported ``CASE`` values:
 
-* ``mcuboot-req-001-tc001`` (:ref:`mcuboot_verif_req001_tc001`)
-* ``mcuboot-req-001-tc002`` (:ref:`mcuboot_verif_req001_tc002`)
-* ``mcuboot-req-001-tc003`` (:ref:`mcuboot_verif_req001_tc003`)
-* ``mcuboot-req-001-tc004`` (:ref:`mcuboot_verif_req001_tc004`)
+* ``easnfw-sensor-req-001-tc-001`` (:ref:`easnfw_sensor_req_001_tc_001`)
+* ``easnfw-sensor-req-001-tc-002`` (:ref:`easnfw_sensor_req_001_tc_002`)
+* ``easnfw-sensor-req-001-tc-003`` (:ref:`easnfw_sensor_req_001_tc_003`)
+* ``easnfw-sensor-req-001-tc-004`` (:ref:`easnfw_sensor_req_001_tc_004`)
 * ``all``: runs all test cases using the passed ``COMMON-OPTIONS`` for all of
   them, except for ``--common-prep``, which is only used on the first test case
   run. ``CASE-SPECIFIC-OPTIONS`` cannot be used with ``all``.
@@ -168,7 +168,7 @@ The common preparation stage retains its sysbuild output in
 using ``--common-prep`` for post-execution and for automatic candidate-image
 generation. Each case normally runs its own preparation stage before execution.
 Case-specific preparation is described in the test cases themselves, e.g.
-:ref:`mcuboot_verif_req001_tc001_tb_prep`. Afterwards, even if execution fails,
+:ref:`easnfw_sensor_req_001_tc_001_tb_prep`. Afterwards, even if execution fails,
 the common post-execution stage checks the running EASNFW-SENSOR version and
 warns if its ``EXTRAVERSION`` is not ``official``. It skips restoration if the
 version matches the retained build; otherwise, it flashes the retained build
@@ -189,22 +189,22 @@ board's firmware.
   exists but does not overwrite it. The default generated image is stored at
   ``tools/easnfwcli/build/candidates/<CASE>.bin``. Supported on test cases:
 
-   * ``mcuboot-req-001-tc001`` (:ref:`mcuboot_verif_req001_tc001`)
-   * ``mcuboot-req-001-tc002`` (:ref:`mcuboot_verif_req001_tc002`)
-   * ``mcuboot-req-001-tc003`` (:ref:`mcuboot_verif_req001_tc003`)
-   * ``mcuboot-req-001-tc004`` (:ref:`mcuboot_verif_req001_tc004`)
+   * ``easnfw-sensor-req-001-tc-001`` (:ref:`easnfw_sensor_req_001_tc_001`)
+   * ``easnfw-sensor-req-001-tc-002`` (:ref:`easnfw_sensor_req_001_tc_002`)
+   * ``easnfw-sensor-req-001-tc-003`` (:ref:`easnfw_sensor_req_001_tc_003`)
+   * ``easnfw-sensor-req-001-tc-004`` (:ref:`easnfw_sensor_req_001_tc_004`)
 
 * ``--candidate-version VERSION``: set the expected application version in the
   candidate image. Supported on test cases:
 
-   * ``mcuboot-req-001-tc001`` (:ref:`mcuboot_verif_req001_tc001`)
-   * ``mcuboot-req-001-tc002`` (:ref:`mcuboot_verif_req001_tc002`)
-   * ``mcuboot-req-001-tc003`` (:ref:`mcuboot_verif_req001_tc003`)
-   * ``mcuboot-req-001-tc004`` (:ref:`mcuboot_verif_req001_tc004`)
+   * ``easnfw-sensor-req-001-tc-001`` (:ref:`easnfw_sensor_req_001_tc_001`)
+   * ``easnfw-sensor-req-001-tc-002`` (:ref:`easnfw_sensor_req_001_tc_002`)
+   * ``easnfw-sensor-req-001-tc-003`` (:ref:`easnfw_sensor_req_001_tc_003`)
+   * ``easnfw-sensor-req-001-tc-004`` (:ref:`easnfw_sensor_req_001_tc_004`)
 
   The default is ``1.2.3-mcubootreq001``; this override is only needed when
   using a custom image whose version differs from that value. It validates the
-  candidate image and, for MCUBOOT-REQ-001-TC-004, the version reported after reboot.
+  candidate image and, for EASNFW-SENSOR-REQ-001-TC-004, the version reported after reboot.
 
 The CLI returns a nonzero exit status on a preparation, test, communication,
 or post-execution failure.

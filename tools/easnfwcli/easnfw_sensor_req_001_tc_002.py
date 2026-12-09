@@ -1,4 +1,4 @@
-"""Prepare the wrong-key candidate for MCUBOOT-REQ-001-TC-002."""
+"""Prepare the wrong-key candidate for EASNFW-SENSOR-REQ-001-TC-002."""
 
 import candidate
 

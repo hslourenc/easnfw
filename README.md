@@ -153,7 +153,7 @@ debug probe ID:
 ```sh
 python -m pip install -r env-cfg/easnfwcli-requirements.txt
 python -m pip install -e tools/easnfwcli
-easnfwcli --common-prep --port SENSOR_PORT --device-id SENSOR_SERIAL mcuboot-req-001-tc001
+easnfwcli --common-prep --port SENSOR_PORT --device-id SENSOR_SERIAL easnfw-sensor-req-001-tc-001
 ```
 
 TC-001 through TC-004 are supported for SENSOR. The first run builds and

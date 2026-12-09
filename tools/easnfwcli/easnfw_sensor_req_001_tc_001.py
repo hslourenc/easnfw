@@ -1,4 +1,4 @@
-"""Prepare the unsigned candidate for MCUBOOT-REQ-001-TC-001."""
+"""Prepare the unsigned candidate for EASNFW-SENSOR-REQ-001-TC-001."""
 
 import candidate
 
