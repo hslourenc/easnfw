@@ -10,6 +10,8 @@ target_include_directories(app PRIVATE
 
 target_sources(app PRIVATE
 	src/main.c
+	src/app_info.c
+	src/fw_upgrade.c
 )
 
 target_sources_ifdef(CONFIG_EASNFW_IMG_TYPE_VERIF app PRIVATE

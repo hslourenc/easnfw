@@ -12,3 +12,7 @@ docs/sphinx/build/
 tc-*/
 __pycache__
 *.egg-info/
+/boards_info
+/tools/easnfwcli/images/
+/tools/easnfwcli/build/
+/tools/easnfwcli/runs/

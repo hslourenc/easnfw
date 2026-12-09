@@ -13,6 +13,7 @@ EASNFW
    :caption: Contents:
 
    chapters/introduction
+   chapters/developing_easnfw
    chapters/mcuboot_requirements
    chapters/easnfw_sensor_requirements
    chapters/easnfw_cloud_requirements

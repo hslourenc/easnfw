@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "easnfwcli"
+version = "0.1.0"
+description = "EASNFW verification CLI"
+requires-python = ">=3.10"
+dependencies = ["pyserial>=3.5"]
+
+[project.scripts]
+easnfwcli = "easnfwcli:main"
+
+[tool.setuptools]
+py-modules = ["easnfwcli", "common_prepare", "common_post", "candidate",
+              "mcuboot_req_001_tc001", "mcuboot_req_001_tc002",
+              "mcuboot_req_001_tc003", "mcuboot_req_001_tc004"]

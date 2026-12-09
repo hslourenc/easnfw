@@ -79,7 +79,7 @@ SENSOR-REQ-002: NVS Initialization
 Requirement Statement
 ^^^^^^^^^^^^^^^^^^^^^
 
-After the step specified by :ref:`sensor_req_fimg_confirm`, EASNFW-SENSOR shall
+After the step specified by :ref:`sensor_req_img_confirm`, EASNFW-SENSOR shall
 initialize NVS, and if NVS initialization suceeds, test if NVS can be read from
 and written to by reading
 :c:enumerator:`easnfwsensor_nvs_entries.NVS_ENTRY__RESET_REAS` and
@@ -215,13 +215,13 @@ and save the results as described in
 
    .. _sensor_req_ifl_init:
 
-   SENSOR-REQ-006: Inter-Firmware Link (IFL) Initialization
+   SENSOR-REQ-006: Inter-Firmware Link Initialization
    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
    After the initialization step specified by :ref:`sensor_req_env_sensor_init`,
-   EASNFW-SENSOR shall initialize the IFL UART port/device, test communication
+   EASNFW-SENSOR shall initialize the Inter-Firmware Link UART port/device, test communication
    with EASNFW-CLOUD by trying to obtain EASNFW-CLOUD's version and the value of
-   nRF9151's RESETREAS register through IFL up to 10 times, and save the results
+   nRF9151's RESETREAS register through Inter-Firmware Link up to 10 times, and save the results
    as specified in :ref:`aux_ifl_init_status`.
 
    EASNFW-SENSOR shall wait :math:`t=c` seconds between each attempt, where
@@ -271,7 +271,7 @@ and save the results as described in
    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
    only dependent on LTE-M connection initialization
-   and IFL initialization and mass storage initialization
+   and Inter-Firmware Link initialization and mass storage initialization
    queue only!
    need to think about
 
@@ -283,7 +283,7 @@ and save the results as described in
    EASNFW-CLOUD Requirements
    =========================
 
-   Inter-Firmware Link (IFL) Requirements
+   Inter-Firmware Link Requirements
    ======================================
 
 .. TBD

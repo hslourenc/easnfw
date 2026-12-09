@@ -1,2 +1,0 @@
--e ./tools/easncli
-pyserial==3.5
