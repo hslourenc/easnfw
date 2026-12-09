@@ -2,10 +2,10 @@
 Test Cases
 **********
 
-mcuboot Test Cases for FUOTA Requirements
-=========================================
+Initialization
+==============
 
-.. _easnfw_sensor_req_001:
+.. _easnfw_sensor_req_001_test_cases:
 
 EASNFW-SENSOR-REQ-001 Test Cases
 --------------------------------

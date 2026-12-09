@@ -21,20 +21,59 @@ See `mcuboot docs`_ for more information on how mcuboot works.
 Verification
 ^^^^^^^^^^^^
 
-* :ref:`easnfw_sensor_req_001`
+* :ref:`easnfw_sensor_req_001_test_cases`
 
-..
-   SENSOR-REQ-001: IFL Initialization
-   ----------------------------------
+EASNFW-SENSOR-REQ-002: IFL Initialization
+-----------------------------------------
 
-   When EASFW-SENSOR application starts, :ref:`sensor_req_env_sensor_init`,
-   EASNFW-SENSOR shall initialize the Inter-Firmware Link UART port/device, test communication
-   with EASNFW-CLOUD by trying to obtain EASNFW-CLOUD's version and the value of
-   nRF9151's RESETREAS register through Inter-Firmware Link up to 10 times, and save the results
-   as specified in :ref:`aux_ifl_init_status`.
+When EASFW-SENSOR is booted, :ref:`sensor_req_env_sensor_init`, EASNFW-SENSOR
+shall:
 
-   EASNFW-SENSOR shall wait :math:`t=c` seconds between each attempt, where
-   :math:`c` is the attempts count (how many attempts have been made).
+#. initialize IFL and store the result to ``ifl_init_status``
+#. set ``easnfw_cloud_acked_ifl_cmd``, ``easnfw_cloud_accepted_ifl_cmd``
+   and ``easnfw_cloud_responded_ifl_cmd`` to ``false``
+#. set ``ifl_cmd_retry_cnt`` to ``0``
+#. **Send IFL_CMD_FW_INFO Loop**: send the ``IFL_CMD_FW_INFO`` command to
+   EASNFW-CLOUD
+#. if the command is acknowledged and the ACK status indicates that the command
+   was accepted:
+
+   #. set ``easnfw_cloud_acked_ifl_cmd`` and ``easnfw_cloud_accepted_ifl_cmd``
+      to ``true``
+   #. if the response is received within ``CONFIG_IFL_CMD_FW_INFO_TIMEOUT``
+      seconds:
+
+      #. set ``easnfw_cloud_responded_ifl_cmd`` to ``true``
+      #. update ``easnfw_cloud_ver`` and ``nrf9151_resetreas`` with
+         EASNFW-CLOUD's response
+   
+   #. else:
+
+      #. if ``ifl_cmd_retry_cnt > CONFIG_IFL_CMD_FW_INFO_MAX_RETRY`` times:
+
+         #. raise fatal failure (TBD)
+      
+      #. else:
+
+         #. increment ``ifl_cmd_retry_cnt`` and go to **Send IFL_CMD_FW_INFO
+            Loop**
+
+#. if the command is acknowledged and the ACK status indicates that the command
+   was not accepted:
+
+   #. raise fatal failure (TBD)
+
+#. else (command not acknowledged):
+
+   #. if ``ifl_cmd_retry_cnt > CONFIG_IFL_CMD_FW_INFO_MAX_RETRY`` times:
+
+      #. raise fatal failure (TBD)
+
+   #. else:
+
+      #. increment ``ifl_cmd_retry_cnt`` and go to **Send IFL_CMD_FW_INFO
+         Loop**
+
 
 ..
    .. _sensor_req_img_confirm:
