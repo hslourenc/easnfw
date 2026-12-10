@@ -39,6 +39,21 @@
   outcomes only under **Expected results**. Match the terminology, command
   formatting, and case style of nearby test cases.
 
+### Writing requirements
+
+- Requirement statements should usually follow the format "When/after
+  `<event>`, if `<condition>`, `<actor>` shall `<action/sequence>`". Treat it as
+  guidance and do not force it when it does not read naturally; conditions may
+  also be stated within the sequence steps.
+- Keep requirement statements straightforward, with consistent language and
+  format across requirements.
+- Keep prose, context, and definitions of variables, objects, and structures in
+  the requirement's **Context** section, not in the **Requirement Statement**.
+- Do not put consequences of a requirement in the Context (for example,
+  "therefore the callback must not block"); they follow from the statement.
+- Use "shall" only in requirement statements, never elsewhere in the
+  requirements chapters.
+
 ## Building the documentation
 
 - The documentation virtual environment (`.venv`) is local and is not

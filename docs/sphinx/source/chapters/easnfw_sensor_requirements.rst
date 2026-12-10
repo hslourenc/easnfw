@@ -2,317 +2,34 @@
 EASNFW-SENSOR Requirements
 **************************
 
-* Variables prefixed with ``g_`` are shared across requirements.
-* Variables prefixed with ``CONFIG_`` are Kconfig parameters.
+Requirements that also apply to EASNFW-CLOUD (e.g. image validation,
+initialization and the Inter-Firmware Link) are specified in
+:doc:`easnfw_common_requirements`.
 
+Variables, constants and structures are described in :doc:`data_dictionary`,
+and objects such as threads, queues and semaphores in :doc:`objects`.
 
-Initialization
+Error Handling
 ==============
 
-EASNFW-SENSOR-REQ-001: Image Validation
----------------------------------------
+.. _easnfw_sensor_req_001:
+
+EASNFW-SENSOR-REQ-001: Error Handling Thread
+--------------------------------------------
 
 Requirement Statement
 ^^^^^^^^^^^^^^^^^^^^^
 
-After a reset, if there is a pending firmware upgrade request in the image-slot
-trailer, mcuboot shall validate the candidate image. If the candidate image
-fails validation, mcuboot shall reject the candidate image and boot
-EASNFW-SENSOR from the existing primary-slot image. If the candidate image
-passes validation, mcuboot shall boot EASNFW-SENSOR from the candidate image.
+The Error Handling Thread shall:
 
-See `mcuboot docs`_ for more information on how mcuboot works.
-
-.. _mcuboot docs: https://docs.mcuboot.com/design.html
-
-Verification
-^^^^^^^^^^^^
-
-* :ref:`easnfw_sensor_req_001_test_cases`
-
-EASNFW-SENSOR-REQ-002: IFL Initialization
------------------------------------------
-
-Requirement Statement
-^^^^^^^^^^^^^^^^^^^^^
-
-When mcuboot boots EASNFW-SENSOR, the Manager module shall:
-
-#. initialize the IFL module by:
-
-   #. initializing the UART interface used by the IFL module
-   #. creating and starting the IFL Transmission Thread
-   #. creating and starting the IFL Reception Thread
-
-#. if IFL module initialization fails:
-
-   #. update ``g_ifl_module_init_status`` to indicate that IFL module
-      initialization failed
-   #. update ``g_ifl_init_status`` to indicate that IFL initialization failed
-   #. set ``g_enter_diag_state_reas`` to ``IFL_INIT_FAILED`` and enter
-      diagnostic state
-   #. **Sequence End**
-
-#. else:
-
-   #. update ``g_ifl_module_init_status`` to indicate that IFL module
-      initialization succeeded
-   #. request the IFL module to perform a synchronous IFL transmission with the
-      following parameters (see :ref:`easnfw_sensor_req_005` for more details
-      on IFL transmission parameters):
-
-      * ``cmd``: ``IFL_CMD_FW_INFO``
-      * ``req_tid``: ID of the current thread
-      * ``max_attempts``: ``CONFIG_IFL_CMD_FW_INFO_MAX_ATTEMPTS``
-      * ``wait_for_response``: ``true``
-      * ``response_timeout``: ``CONFIG_IFL_CMD_FW_INFO_RESPONSE_TIMEOUT``
-      
-   #. update the following variables according to the results of the
-      transmission returned by the IFL module (see :ref:`easnfw_sensor_req_005`
-      for more details on IFL transmission results):
-      
-      * ``g_ifl_init_ack_timed_out``: ``cmd_acked``
-      * ``g_ifl_init_cmd_acked``: ``cmd_acked``
-      * ``g_ifl_init_cmd_accepted``: ``cmd_accepted``
-      * ``g_ifl_init_response_timed_out``: ``response_timed_out``
-      * ``easnfw_cloud_ver``: EASNFW-CLOUD's version parsed from ``response``
-        if ``cmd_accepted == true`` and ``response_timed_out == false``
-      * ``nrf9151_resetreas``: nRF9151 reset reason parsed from ``response`` if
-        ``cmd_accepted == true`` and ``response_timed_out == false``
-
-   #. if ``g_ifl_init_cmd_acked == false`` or ``g_ifl_init_cmd_accepted ==
-      false`` or ``g_ifl_init_response_timed_out == true``:
-
-      #. update ``g_ifl_init_status`` to indicate that IFL initialization
-         failed
-      #. set ``g_enter_diag_state_reas`` to ``IFL_INIT_FAILED`` and enter
-         diagnostic state
-      #. **Sequence End**
-
-   #. else:
-
-      #. Update the following variables according to the results of the
-         transmission returned by the IFL module:
-
-         * ``g_easnfw_cloud_ver``: EASNFW-CLOUD's version parsed from
-           ``response`` if ``cmd_accepted == true`` and ``response_timed_out ==
-           false``
-         * ``g_nrf9151_resetreas``: nRF9151 reset reason parsed from
-           ``response`` if ``cmd_accepted == true`` and ``response_timed_out ==
-           false``
-
-      #. update ``g_ifl_init_status`` to indicate that IFL initialization
-         succeeded
-      #. **Sequence End**
+#. **Error Handling Thread Main Loop**: get the next message from the Error
+   Handling Queue without a timeout
+#. ... (TODO)
 
 Verification
 ^^^^^^^^^^^^
 
 .. TODO
-
-Inter-Firmware Link (IFL)
-=========================
-
-.. _easnfw_sensor_req_003:
-
-EASNFW-SENSOR-REQ-003: Synchronous IFL Transmission Request
-----------------------------------------------------------
-
-When the IFL module receives a synchronous transmission request, the IFL module
-shall:
-
-#. create and initialize the binary semaphore ``msg_start_handle_sem`` for the
-   IFL Transmission Thread to signal when it starts handling the message that
-   contains the command to be transmitted
-#. create and initialize the binary semaphore ``msg_finish_handle_sem`` for the
-   IFL Transmission Thread to signal when it finishes handling the message that
-   contains the command to be transmitted
-#. put a message in the IFL transmission message queue with a
-   ``CONFIG_IFL_TX_SYNC_MSGQ_PUT_TIMEOUT``-milisecond timeout, using the
-   IFL transmission parameters passed by the requester.
-#. if putting the message in the message queue times out:
-
-   #. return the request with a failure status indicating the occurred error
-   #. **Sequence End**
-
-#. else:
-
-   #. take ``msg_start_handle_sem`` with a timeout of
-      ``CONFIG_IFL_TX_MSG_HANDLE_START_TIMEOUT`` seconds
-      (``CONFIG_IFL_TX_MSG_HANDLE_START_TIMEOUT`` is the time for the IFL
-      transmission thread to finish handling other messages in the queue)
-   #. if taking the semaphore times out:
-
-      #. return the request with a failure status indicating the occurred error
-      #. **Sequence End**
-
-   #. else:
-
-      #. take ``msg_finish_handle_sem`` indicating that the the IFL
-         transmission thread finished handling the message with a timeout of
-         ``max_attempts * (response_timeout + CONFIG_IFL_ACK_TIMEOUT +
-         CONFIG_IFL_TX_MSG_HANDLE_FINISH_TIMEOUT_MARGIN)``
-         (``CONFIG_IFL_TX_MSG_HANDLE_FINISH_TIMEOUT_MARGIN`` is a margin to
-         account for the execution of the logic involved in performing an IFL
-         command transmission)
-      #. if taking the semaphore times out:
-
-         #. return the request with a success status and the results of the
-            transmission
-         #. **Sequence End**
-      
-      #. else:
-
-         #. return the request with a success status and the results of the
-            transmission
-         #. **Sequence End**
-
-.. _easnfw_sensor_req_004:
-
-EASNFW-SENSOR-REQ-004: Asynchronous IFL Transmission Request
------------------------------------------------------------
-
-When the IFL module receives an asynchronous transmission request, the IFL
-module shall:
-
-#. put a message in the IFL transmission message queue with a
-   ``CONFIG_IFL_TX_ASYNC_MSGQ_PUT_TIMEOUT``-milisecond timeout using the IFL
-   transmission parameters passed by the requester.
-
-#. if putting the message in the message queue times out:
-
-   #. return the request with a failure status indicating the occurred error
-   #. **Sequence End**
-
-#. else:
-
-   #. return the request with success status
-   #. **Sequence End**
-
-.. _easnfw_sensor_req_005:
-
-EASNFW-SENSOR-REQ-005: IFL Transmission Thread
-----------------------------------------------
-
-Requirement Statement
-^^^^^^^^^^^^^^^^^^^^^
-
-Let ``ifl_tx_msgq_data`` be the data of the messages exchanged via the IFL
-Transmission Message Queue with the following fields:
-
-   * ``tx_param``: aggregates the transmission parameters, set by the message
-     sender:
-
-      * ``cmd``: the command to be sent through IFL
-      * ``synchronous``: indicates whether the transmission request is
-        synchronous or asynchronous
-      * ``max_attempts``: maximum number of transmission attemps
-      * ``wait_for_response``: set if the IFL transmission thread should wait for
-        the response, only applicable to commands that require a response
-      * ``response_timeout``: the response timeout, only applicable to commands
-        that require a response
-      * ``cmd_data``: command data, only applicable to commands that
-        need to pass data
-      * ``req_tid``: ID of the thread that requested the transmission
-      * ``msg_start_handle_sem``: semaphore for the IFL Transmission Thread to
-        signal when it starts handling the message
-      * ``msg_finish_handle_sem``: semaphore for the IFL Transmission Thread to
-        signal when it finishes handling the message
-
-   * ``results``: aggregates the results of the transmission, set by the IFL
-     Transmission Thread:
-
-      * ``ack_timed_out``: set if none of the attempts were acknowledged
-      * ``cmd_acked``: set if at least one of the attempts was acknowledged
-      * ``cmd_accepted``: set if at least one the transmission atttempts
-         received an acknowledgement status indicating that the command was
-         accepted
-      * ``response_timed_out``: set if none of the attempts got the expected
-         response within ``response_timeout``, applicable only if the command
-         requires a response and ``wait_for_response == true`` 
-      * ``response``: set to the command response if at least one attempt
-         received a response within ``response_timeout``, applicable only if the
-         command requires a response and ``wait_for_response == true``
-
-The IFL Transmission Thread shall:
-
-#. **IFL Transmission Thread Main Loop**: get the next message from the IFL
-   Transmission Message Queue without a timeout
-#. take semaphores ``ifl_tx_msgq_data.msg_start_handle_sem`` and
-   ``ifl_tx_msgq_data.msg_finish_handle_sem`` without waiting
-#. if taking the semaphores fails:
-
-   #. raise error ``ERR_IFL_TX_THREAD_TAKE_SEM_FAIL`` to the Error Handling
-      module
-   #. go to **IFL Transmission Thread Main Loop**
-
-#. set ``ifl_cmd_attempt_cnt`` to ``0``
-#. if ``ifl_tx_msgq_data.tx_param.synchronous == true``:
-
-   #. give semaphore ``ifl_tx_msgq_data.msg_start_handle_sem``
-
-#. set ``ifl_tx_msgq_data.results.ack_timed_out`` to ``false``
-#. set ``ifl_tx_msgq_data.results.cmd_acked`` to ``false``
-#. set ``ifl_tx_msgq_data.results.cmd_accepted`` to ``false``
-#. set ``ifl_tx_msgq_data.results.response_timed_out`` to ``true``
-#. **Send Command Loop**: increment ``ifl_cmd_attempt_cnt``
-#. if ``ifl_cmd_attempt_cnt`` is greater than the
-   ``ifl_tx_msgq_data.tx_param.max_attempts`` field from the message data:
-
-   #. give semaphore ``ifl_tx_msgq_data.msg_finish_handle_sem``
-   #. go to **IFL Transmission Thread Main Loop**
-
-#. else:
-
-   #. send the command using the ``ifl_tx_msgq_data.cmd`` field from the message data
-   #. wait up to ``CONFIG_IFL_ACK_TIMEOUT`` for the acknowledgement of the sent
-      command
-   #. if the wait for the acknowldegement times out:
-
-      #. go to **Send Command Loop**
-   
-   #. else:
-
-      #. set the ``ifl_tx_msgq_data.results.cmd_acked`` field from the message data to ``true``
-      #. if the acknowledgement status indicates that the command was accepted:
-
-         #. set ``ifl_tx_msgq_data.results.cmd_accepted`` to ``true``
-      
-      #. if the command requires a response and ``ifl_tx_msgq_data.wait_for_response == true``:
-
-         #. wait up to ``ifl_tx_msgq_data.response_timeout`` for the response
-         #. if the response times out:
-
-            #. go to **Send Command Loop**
-
-         #. else:
-
-            #. set ``ifl_tx_msgq_data.results.response_timed_out`` to ``false``
-            #. set ``ifl_tx_msgq_data.results.response`` to the received response
-            #. give semaphore ``ifl_tx_msgq_data.msg_finish_handle_sem``
-            #. go to **IFL Transmission Thread Main Loop**
-
-Verification
-^^^^^^^^^^^^
-
-.. TODO
-
-EASNFW-SENSOR-REQ-006: IFL Reception Thread
--------------------------------------------
-
-Requirement Statement
-^^^^^^^^^^^^^^^^^^^^^
-
-
-Diagnostic
-==========
-
-EASNFW-SENSOR-REQ-00?: Diagnostic State
----------------------------------------
-
-
-
-
 
 ..
    .. _sensor_req_img_confirm:

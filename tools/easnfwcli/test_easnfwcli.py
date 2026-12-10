@@ -420,10 +420,10 @@ class TestMain(unittest.TestCase):
         self.assertIn(easnfwcli.RESET_EVENT, log)
         self.assertIn(b"RSPDATA=0.1.0-official", log)
         console = stdout.getvalue()
-        self.assertIn("Running easnfw-sensor-req-001-tc-001", console)
+        self.assertIn("Running easnfw-common-req-001-tc-001", console)
         self.assertIn("Uploading", console)
         self.assertIn("Running post-execution.", console)
-        self.assertIn("PASS easnfw-sensor-req-001-tc-001", console)
+        self.assertIn("PASS easnfw-common-req-001-tc-001", console)
         self.assertNotIn("boot message", console)
         self.assertNotIn("EASNFW-CLI:RSP:", console)
         self.assertNotIn("EASNFW-CLI:EVT:", console)
@@ -491,7 +491,7 @@ class TestMain(unittest.TestCase):
 class TestPreparation(unittest.TestCase):
     def test_documented_case_identifiers(self):
         self.assertEqual(easnfwcli.CASES, tuple(
-            f"easnfw-sensor-req-001-tc-{number:03d}" for number in range(1, 5)
+            f"easnfw-common-req-001-tc-{number:03d}" for number in range(1, 5)
         ))
 
     def test_common_preparation_builds_then_flashes_selected_device(self):

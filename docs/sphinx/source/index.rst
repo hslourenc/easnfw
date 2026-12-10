@@ -14,8 +14,11 @@ EASNFW
 
    chapters/introduction
    chapters/developing_easnfw
+   chapters/easnfw_common_requirements
    chapters/easnfw_sensor_requirements
    chapters/easnfw_cloud_requirements
+   chapters/data_dictionary
+   chapters/objects
    chapters/verification
    chapters/test_cases
    chapters/source_doc

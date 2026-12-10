@@ -2,12 +2,16 @@
 Test Cases
 **********
 
-Initialization
-==============
+EASNFW-COMMON Requirement-based Test Cases
+==========================================
 
-.. _easnfw_sensor_req_001_test_cases:
+Each requirement's test cases are grouped under its own section. Test cases of
+a common requirement that target different firmware images are separate test
+cases, identified by the firmware image in their titles.
 
-EASNFW-SENSOR-REQ-001 Test Cases
+.. _easnfw_common_req_001_test_cases:
+
+EASNFW-COMMON-REQ-001 Test Cases
 --------------------------------
 
 The expectation for the implementation of these test cases is that the images
@@ -32,7 +36,7 @@ versioning.
 
 .. _Application version management: https://docs.zephyrproject.org/4.4.2/build/version/index.html
 
-Each SENSOR case prepares its candidate automatically unless case-specific
+Each EASNFW-SENSOR case prepares its candidate automatically unless case-specific
 preparation is skipped. See :ref:`easnfw_cli_usage` for the common stages and
 options. The candidate build uses a separate copy of the application source
 with the version above and the signing key from the retained common build.
@@ -41,9 +45,9 @@ The slot size and flash alignment used for preparation are specific to the
 current nRF5340 Audio DK layout. The SDK's default signing key is for
 development only.
 
-.. _easnfw_sensor_req_001_tc_001:
+.. _easnfw_common_req_001_tc_001:
 
-EASNFW-SENSOR-REQ-001-TC-001: unsigned image - EASNFW-SENSOR
+EASNFW-COMMON-REQ-001-TC-001: unsigned image - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Procedure
@@ -63,72 +67,72 @@ Expected Results
 EASNFW-SENSOR's version reported in the last step is the same as the one
 reported in the first step.
 
-.. _easnfw_sensor_req_001_tc_001_tb_prep:
+.. _easnfw_common_req_001_tc_001_tb_prep:
 
 Test Bench Preparation
 """"""""""""""""""""""
 
 Build an unsigned candidate image and save it to
-``tools/easnfwcli/build/candidates/easnfw-sensor-req-001-tc-001.bin``. Use the
+``tools/easnfwcli/build/candidates/easnfw-common-req-001-tc-001.bin``. Use the
 candidate build's ``app/zephyr/zephyr.bin`` as input to MCUboot imgtool to
 produce the unsigned MCUboot-formatted image.
 
-.. _easnfw_sensor_req_001_tc_002:
+.. _easnfw_common_req_001_tc_002:
 
-EASNFW-SENSOR-REQ-001-TC-002: image signed with the wrong key - EASNFW-SENSOR
+EASNFW-COMMON-REQ-001-TC-002: image signed with the wrong key - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Procedure
 """""""""
 
-Follow the procedure in :ref:`easnfw_sensor_req_001_tc_001`, but use an image
+Follow the procedure in :ref:`easnfw_common_req_001_tc_001`, but use an image
 signed with the wrong key instead of an unsigned image.
 
 Expected Results
 """"""""""""""""
 
-The expected result is the same as in :ref:`easnfw_sensor_req_001_tc_001`.
+The expected result is the same as in :ref:`easnfw_common_req_001_tc_001`.
 
 Test Bench Preparation
 """"""""""""""""""""""
 
 Build a candidate image, sign the candidate build's
 ``app/zephyr/zephyr.bin`` with a temporary wrong key using MCUboot imgtool, and
-save it to ``tools/easnfwcli/build/candidates/easnfw-sensor-req-001-tc-002.bin``.
+save it to ``tools/easnfwcli/build/candidates/easnfw-common-req-001-tc-002.bin``.
 
-.. _easnfw_sensor_req_001_tc_003:
+.. _easnfw_common_req_001_tc_003:
 
-EASNFW-SENSOR-REQ-001-TC-003: image integrity compromised - EASNFW-SENSOR
+EASNFW-COMMON-REQ-001-TC-003: image integrity compromised - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Procedure
 """""""""
 
-Follow the procedure in :ref:`easnfw_sensor_req_001_tc_001`, but use an image
+Follow the procedure in :ref:`easnfw_common_req_001_tc_001`, but use an image
 signed with the correct key and with an incorrect magic number instead of an
 unsigned image.
 
 Expected Results
 """"""""""""""""
 
-The expected result is the same as in :ref:`easnfw_sensor_req_001_tc_001`.
+The expected result is the same as in :ref:`easnfw_common_req_001_tc_001`.
 
 Test Bench Preparation
 """"""""""""""""""""""
 
 Build a signed candidate image, corrupt the magic number in the candidate
 build's ``app/zephyr/zephyr.signed.bin``, and save it to
-``tools/easnfwcli/build/candidates/easnfw-sensor-req-001-tc-003.bin``.
+``tools/easnfwcli/build/candidates/easnfw-common-req-001-tc-003.bin``.
 
-.. _easnfw_sensor_req_001_tc_004:
+.. _easnfw_common_req_001_tc_004:
 
-EASNFW-SENSOR-REQ-001-TC-004: valid image - EASNFW-SENSOR
+EASNFW-COMMON-REQ-001-TC-004: valid image - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Procedure
 """""""""
 
-Follow the procedure in :ref:`easnfw_sensor_req_001_tc_001`, but use a valid
+Follow the procedure in :ref:`easnfw_common_req_001_tc_001`, but use a valid
 image (integrity and security uncompromised) instead of an unsigned image.
 
 Expected Results
@@ -143,9 +147,45 @@ Test Bench Preparation
 
 Build a signed candidate image and save the candidate build's
 ``app/zephyr/zephyr.signed.bin`` to
-``tools/easnfwcli/build/candidates/easnfw-sensor-req-001-tc-004.bin``. This case
+``tools/easnfwcli/build/candidates/easnfw-common-req-001-tc-004.bin``. This case
 installs and confirms the candidate, relying on the common post-execution stage
 to restore the official verification image.
+
+.. _easnfw_common_req_001_tc_005:
+
+EASNFW-COMMON-REQ-001-TC-005: unsigned image - EASNFW-CLOUD
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Counterpart of :ref:`easnfw_common_req_001_tc_001` for EASNFW-CLOUD.
+
+.. TODO
+
+.. _easnfw_common_req_001_tc_006:
+
+EASNFW-COMMON-REQ-001-TC-006: image signed with the wrong key - EASNFW-CLOUD
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Counterpart of :ref:`easnfw_common_req_001_tc_002` for EASNFW-CLOUD.
+
+.. TODO
+
+.. _easnfw_common_req_001_tc_007:
+
+EASNFW-COMMON-REQ-001-TC-007: image integrity compromised - EASNFW-CLOUD
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Counterpart of :ref:`easnfw_common_req_001_tc_003` for EASNFW-CLOUD.
+
+.. TODO
+
+.. _easnfw_common_req_001_tc_008:
+
+EASNFW-COMMON-REQ-001-TC-008: valid image - EASNFW-CLOUD
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Counterpart of :ref:`easnfw_common_req_001_tc_004` for EASNFW-CLOUD.
+
+.. TODO
 
 
 EASNFW-SENSOR Requirement-based Test Cases

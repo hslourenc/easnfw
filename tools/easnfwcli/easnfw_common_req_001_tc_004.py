@@ -1,4 +1,4 @@
-"""Prepare the valid candidate for EASNFW-SENSOR-REQ-001-TC-004."""
+"""Prepare the valid candidate for EASNFW-COMMON-REQ-001-TC-004."""
 
 import candidate
 
