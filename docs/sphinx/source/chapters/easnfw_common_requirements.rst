@@ -34,8 +34,9 @@ EASNFW-COMMON-REQ-012: IFL Module Initialization
 Context
 ^^^^^^^
 
-See :ref:`easnfw_common_req_004` and :ref:`easnfw_common_req_005` for the IFL
-Transmission Thread and the IFL Reception Thread.
+See :ref:`easnfw_common_req_004`, :ref:`easnfw_common_req_005` and
+:ref:`easnfw_common_req_015` for the IFL Command TX Thread, the IFL Command RX
+Thread and the IFL Frame Parser Thread.
 
 Requirement Statement
 ^^^^^^^^^^^^^^^^^^^^^
@@ -46,13 +47,14 @@ module shall:
 #. initialize the IFL module by:
 
    #. initializing the UART interface used by the IFL module
-   #. creating the mutex ``ifl_sync_tx_mutex`` and the binary semaphores
-      ``msg_start_handle_sem``, ``msg_finish_handle_sem``, ``ifl_ack_sem`` and
-      ``ifl_response_sem``, each with an initial count of ``0`` and a count
-      limit of ``1`` (see :ref:`easnfw_common_req_002` and
+   #. creating the mutexes ``ifl_sync_tx_mutex`` and ``ifl_uart_tx_mutex`` and
+      the binary semaphores ``msg_start_handle_sem`` and
+      ``msg_finish_handle_sem``, each with an initial count of ``0`` and a
+      count limit of ``1`` (see :ref:`easnfw_common_req_002` and
       :ref:`easnfw_common_req_004`)
-   #. creating and starting the IFL Transmission Thread
-   #. creating and starting the IFL Reception Thread
+   #. creating and starting the IFL Command TX Thread
+   #. creating and starting the IFL Command RX Thread
+   #. creating and starting the IFL Frame Parser Thread
 
 #. if any of the above fails:
 
@@ -139,13 +141,13 @@ EASNFW-COMMON-REQ-014: Firmware Information Command Handling
 Context
 ^^^^^^^
 
-See :ref:`easnfw_common_req_005` for how the IFL Reception Thread executes
+See :ref:`easnfw_common_req_005` for how the IFL Command RX Thread executes
 commands.
 
 Requirement Statement
 ^^^^^^^^^^^^^^^^^^^^^
 
-When the IFL Reception Thread executes the ``IFL_CMD_FW_INFO`` command, the
+When the IFL Command RX Thread executes the ``IFL_CMD_FW_INFO`` command, the
 command handler shall provide the following as the response data:
 
 #. if ``CONFIG_EASNFW_COMPONENT`` is ``EASNFW_COMPONENT_SENSOR``:
@@ -207,15 +209,14 @@ See :ref:`easnfw_common_req_004` for the IFL transmission parameters and
 results.
 
 ``msg_start_handle_sem`` and ``msg_finish_handle_sem`` are binary semaphores
-(initial count ``0``, count limit ``1``) that the IFL Transmission Thread uses
+(initial count ``0``, count limit ``1``) that the IFL Command TX Thread uses
 to signal that it started and finished handling the message that contains the
 command to be transmitted. ``ifl_sync_tx_mutex`` serializes synchronous
-transmission requests, since they share these semaphores and the variables
-shared with the IFL Reception Thread. All of them are created when the IFL
-module is initialized.
+transmission requests, since they share these semaphores. All of them are
+created when the IFL module is initialized.
 
-``CONFIG_IFL_TX_MSG_HANDLE_START_TIMEOUT`` is the time for the IFL Transmission
-Thread to finish handling the other messages in the IFL Transmission Message
+``CONFIG_IFL_TX_MSG_HANDLE_START_TIMEOUT`` is the time for the IFL Command TX
+Thread to finish handling the other messages in the IFL Command TX Message
 Queue.
 
 ``CONFIG_IFL_TX_MSG_HANDLE_FINISH_TIMEOUT_MARGIN`` is a margin to account for
@@ -234,7 +235,7 @@ shall:
    #. return the request with status ``IFL_TX_REQ_STATUS_MUTEX_TIMEOUT``
 
 #. reset semaphores ``msg_start_handle_sem`` and ``msg_finish_handle_sem``
-#. put a message in the IFL Transmission Message Queue with a
+#. put a message in the IFL Command TX Message Queue with a
    ``CONFIG_IFL_TX_SYNC_MSGQ_PUT_TIMEOUT``-millisecond timeout, using the IFL
    transmission parameters passed by the requester
 #. if putting the message in the message queue times out:
@@ -282,7 +283,7 @@ Requirement Statement
 When the IFL module receives an asynchronous transmission request, the IFL
 module shall:
 
-#. put a message in the IFL Transmission Message Queue with a
+#. put a message in the IFL Command TX Message Queue with a
    ``CONFIG_IFL_TX_ASYNC_MSGQ_PUT_TIMEOUT``-millisecond timeout, using the IFL
    transmission parameters passed by the requester
 #. if putting the message in the message queue times out:
@@ -300,14 +301,14 @@ Verification
 
 .. _easnfw_common_req_004:
 
-EASNFW-COMMON-REQ-004: IFL Transmission Thread
-----------------------------------------------
+EASNFW-COMMON-REQ-004: IFL Command TX Thread
+--------------------------------------------
 
 Context
 ^^^^^^^
 
-``ifl_tx_msgq_data`` is the data of the messages exchanged via the IFL
-Transmission Message Queue, with the following fields:
+``ifl_tx_msgq_data`` is the data of the messages exchanged via the IFL Command
+TX Message Queue, with the following fields:
 
 * ``tx_param``: aggregates the transmission parameters, set by the message
   sender:
@@ -316,7 +317,7 @@ Transmission Message Queue, with the following fields:
   * ``synchronous``: indicates whether the transmission request is synchronous
     or asynchronous
   * ``max_attempts``: maximum number of transmission attempts
-  * ``wait_for_response``: set if the IFL Transmission Thread should wait for
+  * ``wait_for_response``: set if the IFL Command TX Thread should wait for
     the response, only applicable to commands that require a response
   * ``response_timeout``: the response timeout, only applicable to commands
     that require a response
@@ -325,7 +326,7 @@ Transmission Message Queue, with the following fields:
   * ``req_tid``: ID of the thread that requested the transmission
 
 * ``results``: aggregates the results of the transmission, set by the IFL
-  Transmission Thread:
+  Command TX Thread:
 
   * ``ack_timed_out``: set if none of the attempts were acknowledged
   * ``cmd_acked``: set if at least one of the attempts was acknowledged
@@ -338,24 +339,20 @@ Transmission Message Queue, with the following fields:
     a response within ``response_timeout``, applicable only if the command
     requires a response and ``wait_for_response == true``
 
-The IFL Transmission Thread shares the following variables with the IFL
-Reception Thread (see :ref:`easnfw_common_req_005`), so that the latter can
-deliver the acknowledgement and the response of the command being transmitted:
+The IFL Command TX Thread receives the acknowledgements and the responses to
+the commands it transmits through the IFL Command TX Reply Queue (see
+:ref:`easnfw_common_req_006`), which contains messages of type
+``ifl_rx_msgq_data``. ``ifl_tx_cmd`` and ``ifl_tx_seq`` are the command
+identifier and the sequence number of the command being transmitted, used to
+validate the frames received from that queue.
 
-* ``ifl_ack_waiting``: set while the IFL Transmission Thread is waiting for an
-  acknowledgement
-* ``ifl_response_waiting``: set while the IFL Transmission Thread is waiting for
-  a response
-* ``ifl_tx_cmd`` and ``ifl_tx_seq``: the command identifier and the sequence
-  number of the command being transmitted
-* ``ifl_ack_sem``: binary semaphore (initial count ``0``, count limit ``1``)
-  given by the IFL Reception Thread when it receives the acknowledgement of the
-  command being transmitted
-* ``ifl_response_sem``: binary semaphore (initial count ``0``, count limit
-  ``1``) given by the IFL Reception Thread when it receives the response to the
-  command being transmitted
-* ``ifl_ack_status``: the status received in the acknowledgement
-* ``ifl_response``: the response data received in the response frame
+Transmitting a frame through the IFL UART interface, which is done by both the
+IFL Command TX Thread and the IFL Command RX Thread, consists of locking
+``ifl_uart_tx_mutex`` with a timeout of ``CONFIG_IFL_UART_TX_MUTEX_TIMEOUT``
+milliseconds, sending the frame and unlocking the mutex. If locking the mutex
+times out, the frame is not transmitted and a message is put in the Error
+Handling Queue containing the ``ERR_IFL_UART_TX_MUTEX_TIMEOUT`` error without a
+timeout.
 
 ``msg_start_handle_sem`` and ``msg_finish_handle_sem`` are the semaphores
 described in :ref:`easnfw_common_req_002`; they are only used for synchronous
@@ -368,10 +365,10 @@ receiver can detect retransmissions.
 Requirement Statement
 ^^^^^^^^^^^^^^^^^^^^^
 
-The IFL Transmission Thread shall:
+The IFL Command TX Thread shall:
 
-#. **IFL Transmission Thread Main Loop**: get the next message from the IFL
-   Transmission Message Queue without a timeout
+#. **IFL Command TX Thread Main Loop**: get the next message from the IFL
+   Command TX Message Queue without a timeout
 #. set ``ifl_cmd_attempt_cnt`` to ``0``
 #. if ``ifl_tx_msgq_data.tx_param.synchronous == true``:
 
@@ -387,66 +384,90 @@ The IFL Transmission Thread shall:
 #. if ``ifl_cmd_attempt_cnt`` is greater than
    ``ifl_tx_msgq_data.tx_param.max_attempts``:
 
+   #. if ``ifl_tx_msgq_data.results.cmd_acked == false``:
+
+      #. set ``ifl_tx_msgq_data.results.ack_timed_out`` to ``true``
+
    #. if ``ifl_tx_msgq_data.tx_param.synchronous == true``:
 
       #. give semaphore ``msg_finish_handle_sem``
 
-   #. go to **IFL Transmission Thread Main Loop**
+   #. go to **IFL Command TX Thread Main Loop**
 
-#. else:
+#. discard all the messages in the IFL Command TX Reply Queue without a
+   timeout
+#. transmit the command using ``ifl_tx_cmd`` and ``ifl_tx_seq``, setting the
+   retransmit flag in the frame if ``ifl_cmd_attempt_cnt`` is greater than
+   ``1``
+#. set ``ifl_tx_cmd_time`` to the current time
+#. **Wait Acknowledgement Loop**: get the next message from the IFL Command TX
+   Reply Queue with a timeout equal to the time left until
+   ``CONFIG_IFL_ACK_TIMEOUT`` milliseconds have passed since
+   ``ifl_tx_cmd_time``
+#. if getting the message times out:
 
-   #. reset semaphores ``ifl_ack_sem`` and ``ifl_response_sem``
-   #. set ``ifl_ack_waiting`` to ``true``
-   #. set ``ifl_response_waiting`` to ``true`` if the command requires a
-      response and ``ifl_tx_msgq_data.tx_param.wait_for_response == true``, or
-      to ``false`` otherwise
-   #. send the command using ``ifl_tx_cmd`` and ``ifl_tx_seq``, setting the
-      retransmit flag in the frame if ``ifl_cmd_attempt_cnt`` is greater than
-      ``1``
-   #. take ``ifl_ack_sem`` with a timeout of ``CONFIG_IFL_ACK_TIMEOUT``
-      milliseconds
-   #. set ``ifl_ack_waiting`` to ``false``
-   #. if taking the semaphore times out:
+   #. go to **Send Command Loop**
 
-      #. set ``ifl_response_waiting`` to ``false``
+#. calculate the CRC-16/CCITT-FALSE over the received frame, from the frame
+   type up to the end of the payload
+#. if the calculated CRC is different from the CRC contained in the frame:
+
+   #. put a message in the Error Handling Queue containing the
+      ``ERR_IFL_TX_THREAD_INVALID_CRC`` error without a timeout
+   #. go to **Wait Acknowledgement Loop**
+
+#. if the frame type is not an acknowledgement, or the frame's command
+   identifier is different from ``ifl_tx_cmd``, or the frame's sequence number
+   is different from ``ifl_tx_seq``, or the frame's payload length is different
+   from the size of an acknowledgement payload:
+
+   #. put a message in the Error Handling Queue containing the
+      ``ERR_IFL_TX_THREAD_UNEXPECTED_ACK`` error without a timeout
+   #. go to **Wait Acknowledgement Loop**
+
+#. set ``ifl_tx_msgq_data.results.cmd_acked`` to ``true``
+#. if the status contained in the acknowledgement payload is ``IFL_STAT__OK``:
+
+   #. set ``ifl_tx_msgq_data.results.cmd_accepted`` to ``true``
+
+#. if the command requires a response,
+   ``ifl_tx_msgq_data.tx_param.wait_for_response == true`` and
+   ``ifl_tx_msgq_data.results.cmd_accepted == true``:
+
+   #. set ``ifl_tx_ack_time`` to the current time
+   #. **Wait Response Loop**: get the next message from the IFL Command TX Reply
+      Queue with a timeout equal to the time left until
+      ``ifl_tx_msgq_data.tx_param.response_timeout`` milliseconds have passed
+      since ``ifl_tx_ack_time``
+   #. if getting the message times out:
+
       #. go to **Send Command Loop**
 
-   #. else:
+   #. calculate the CRC-16/CCITT-FALSE over the received frame, from the frame
+      type up to the end of the payload
+   #. if the calculated CRC is different from the CRC contained in the frame:
 
-      #. set ``ifl_tx_msgq_data.results.cmd_acked`` to ``true``
-      #. if ``ifl_ack_status`` indicates that the command was accepted:
+      #. put a message in the Error Handling Queue containing the
+         ``ERR_IFL_TX_THREAD_INVALID_CRC`` error without a timeout
+      #. go to **Wait Response Loop**
 
-         #. set ``ifl_tx_msgq_data.results.cmd_accepted`` to ``true``
+   #. if the frame type is not a response, or the frame's command identifier is
+      different from ``ifl_tx_cmd``, or the frame's sequence number is
+      different from ``ifl_tx_seq``:
 
-      #. if the command requires a response and
-         ``ifl_tx_msgq_data.tx_param.wait_for_response == true``:
+      #. put a message in the Error Handling Queue containing the
+         ``ERR_IFL_TX_THREAD_UNEXPECTED_RSP`` error without a timeout
+      #. go to **Wait Response Loop**
 
-         #. take ``ifl_response_sem`` with a timeout of
-            ``ifl_tx_msgq_data.tx_param.response_timeout`` milliseconds
-         #. set ``ifl_response_waiting`` to ``false``
-         #. if taking the semaphore times out:
+   #. set ``ifl_tx_msgq_data.results.response_timed_out`` to ``false``
+   #. set ``ifl_tx_msgq_data.results.response`` to the response data contained
+      in the frame's payload
 
-            #. go to **Send Command Loop**
+#. if ``ifl_tx_msgq_data.tx_param.synchronous == true``:
 
-         #. else:
+   #. give semaphore ``msg_finish_handle_sem``
 
-            #. set ``ifl_tx_msgq_data.results.response_timed_out`` to ``false``
-            #. set ``ifl_tx_msgq_data.results.response`` to ``ifl_response``
-            #. if ``ifl_tx_msgq_data.tx_param.synchronous == true``:
-
-               #. give semaphore
-                  ``msg_finish_handle_sem``
-
-            #. go to **IFL Transmission Thread Main Loop**
-
-      #. else:
-
-         #. if ``ifl_tx_msgq_data.tx_param.synchronous == true``:
-
-            #. give semaphore
-               ``msg_finish_handle_sem``
-
-         #. go to **IFL Transmission Thread Main Loop**
+#. go to **IFL Command TX Thread Main Loop**
 
 Verification
 ^^^^^^^^^^^^
@@ -455,22 +476,21 @@ Verification
 
 .. _easnfw_common_req_005:
 
-EASNFW-COMMON-REQ-005: IFL Reception Thread
--------------------------------------------
+EASNFW-COMMON-REQ-005: IFL Command RX Thread
+--------------------------------------------
 
 Context
 ^^^^^^^
 
-``ifl_rx_msgq_data`` is the data of the messages exchanged via the IFL
-Reception Message Queue (see :ref:`easnfw_common_req_006`), with the following
-fields:
+``ifl_rx_msgq_data`` is the data of the messages exchanged via the IFL Command
+RX Message Queue, which contains the received frames that are not
+acknowledgements or responses (see :ref:`easnfw_common_req_015`), with the
+following fields:
 
 * ``frame``: a complete received frame (SOF, header, payload and CRC)
 * ``len``: the length of the received frame, in bytes
 
-The IFL Reception Thread uses the variables shared by the IFL Transmission
-Thread (see :ref:`easnfw_common_req_004`) to deliver the acknowledgement and the
-response of the command being transmitted.
+Transmitting a frame is described in :ref:`easnfw_common_req_004`.
 
 The following variables hold the state of the last command received and
 accepted:
@@ -494,54 +514,23 @@ command because the original acknowledgement may have been lost.
 Requirement Statement
 ^^^^^^^^^^^^^^^^^^^^^
 
-The IFL Reception Thread shall:
+The IFL Command RX Thread shall:
 
-#. **IFL Reception Thread Main Loop**: get the next message from the IFL
-   Reception Message Queue without a timeout
+#. **IFL Command RX Thread Main Loop**: get the next message from the IFL
+   Command RX Message Queue without a timeout
 #. calculate the CRC-16/CCITT-FALSE over the received frame, from the frame
    type up to the end of the payload
 #. if the calculated CRC is different from the CRC contained in the frame:
 
    #. put a message in the Error Handling Queue containing the
       ``ERR_IFL_RX_THREAD_INVALID_CRC`` error without a timeout
-   #. go to **IFL Reception Thread Main Loop**
-
-#. if the frame type is an acknowledgement:
-
-   #. if ``ifl_ack_waiting == false``, or the frame's command identifier is
-      different from ``ifl_tx_cmd``, or the frame's sequence number is different
-      from ``ifl_tx_seq``, or the frame's payload length is different from the
-      size of an acknowledgement payload:
-
-      #. put a message in the Error Handling Queue containing the
-         ``ERR_IFL_RX_THREAD_UNEXPECTED_ACK`` error without a timeout
-      #. go to **IFL Reception Thread Main Loop**
-
-   #. set ``ifl_ack_status`` to the status contained in the acknowledgement
-      payload
-   #. give semaphore ``ifl_ack_sem``
-   #. go to **IFL Reception Thread Main Loop**
-
-#. if the frame type is a response:
-
-   #. if ``ifl_response_waiting == false``, or the frame's command identifier
-      is different from ``ifl_tx_cmd``, or the frame's sequence number is
-      different from ``ifl_tx_seq``:
-
-      #. put a message in the Error Handling Queue containing the
-         ``ERR_IFL_RX_THREAD_UNEXPECTED_RSP`` error without a timeout
-      #. go to **IFL Reception Thread Main Loop**
-
-   #. set ``ifl_response`` to the response data contained in the frame's
-      payload
-   #. give semaphore ``ifl_response_sem``
-   #. go to **IFL Reception Thread Main Loop**
+   #. go to **IFL Command RX Thread Main Loop**
 
 #. if the frame type is not a command:
 
    #. put a message in the Error Handling Queue containing the
       ``ERR_IFL_RX_THREAD_UNKNOWN_FRAME_TYPE`` error without a timeout
-   #. go to **IFL Reception Thread Main Loop**
+   #. go to **IFL Command RX Thread Main Loop**
 
 #. if the retransmit flag is set in the frame, ``ifl_last_rx_seq_valid ==
    true``, and the frame's command identifier and sequence number are equal to
@@ -556,7 +545,7 @@ The IFL Reception Thread shall:
          echoing the command identifier and sequence number of the received
          frame
 
-   #. go to **IFL Reception Thread Main Loop**
+   #. go to **IFL Command RX Thread Main Loop**
 
 #. if the command identifier is not in the range of commands that the firmware
    can receive:
@@ -585,7 +574,7 @@ The IFL Reception Thread shall:
    #. transmit a response for the command with ``ifl_rx_response``, echoing the
       command identifier and sequence number of the received frame
 
-#. go to **IFL Reception Thread Main Loop**
+#. go to **IFL Command RX Thread Main Loop**
 
 Verification
 ^^^^^^^^^^^^
@@ -594,18 +583,165 @@ Verification
 
 .. _easnfw_common_req_006:
 
-EASNFW-COMMON-REQ-006: IFL UART Receive Callback - Data Received
-----------------------------------------------------------------
+EASNFW-COMMON-REQ-006: IFL UART Event Handler - Data Received
+-------------------------------------------------------------
 
 Context
 ^^^^^^^
 
-The IFL UART interface uses the asynchronous Zephyr UART API. The UART driver
-calls the IFL UART receive callback, from interrupt context, with an event
-every time something relevant happens to the reception.
+The IFL UART interface uses the asynchronous Zephyr UART API. The IFL UART
+events are listed in :ref:`objects_ifl_uart_events`.
 
 Data is delivered with ``UART_RX_RDY`` events, in chunks that are not aligned
-to frames: a chunk may contain only a part of a frame, or several frames.
+to frames: a chunk may contain only a part of a frame, or several frames. The
+IFL UART module does not interpret the data; it passes each chunk to the IFL
+Frame Parser Thread (see :ref:`easnfw_common_req_015`) through the IFL UART RX
+Chunk Queue, which contains messages of type ``ifl_chunk_msgq_data``.
+
+Requirement Statement
+^^^^^^^^^^^^^^^^^^^^^
+
+When a ``UART_RX_RDY`` event happens in the context of the UART interface used
+by IFL, the IFL UART module shall:
+
+#. put a message in the IFL UART RX Chunk Queue without a timeout, containing a
+   copy of the received data, its length and the current time, with ``reset``
+   set to ``false``
+#. if putting the message in the message queue failed:
+
+   #. put a message in the Error Handling Queue containing the
+      ``ERR_IFL_RX_CHUNK_QUEUE_FULL`` error without a timeout
+
+Verification
+^^^^^^^^^^^^
+
+.. TODO
+
+.. _easnfw_common_req_007:
+
+EASNFW-COMMON-REQ-007: IFL UART Event Handler - Buffer Request
+--------------------------------------------------------------
+
+Context
+^^^^^^^
+
+The UART driver receives data into two buffers, ``ifl_rx_buf_a`` and
+``ifl_rx_buf_b``, used alternately so that data keeps being received while a
+buffer is being processed. ``ifl_rx_next_buf`` is the buffer to be given to the
+UART driver when it requests a new one.
+
+Requirement Statement
+^^^^^^^^^^^^^^^^^^^^^
+
+When a ``UART_RX_BUF_REQUEST`` event happens in the context of the UART
+interface used by
+IFL, the IFL UART module shall give
+``ifl_rx_next_buf`` to the UART driver.
+
+Verification
+^^^^^^^^^^^^
+
+.. TODO
+
+.. _easnfw_common_req_008:
+
+EASNFW-COMMON-REQ-008: IFL UART Event Handler - Buffer Released
+---------------------------------------------------------------
+
+Context
+^^^^^^^
+
+See :ref:`easnfw_common_req_007` for the UART reception buffers.
+
+Requirement Statement
+^^^^^^^^^^^^^^^^^^^^^
+
+When a ``UART_RX_BUF_RELEASED`` event happens in the context of the UART
+interface used by
+IFL, the IFL UART module shall set
+``ifl_rx_next_buf`` to the released buffer.
+
+Verification
+^^^^^^^^^^^^
+
+.. TODO
+
+.. _easnfw_common_req_009:
+
+EASNFW-COMMON-REQ-009: IFL UART Event Handler - Reception Stopped
+-----------------------------------------------------------------
+
+Context
+^^^^^^^
+
+See :ref:`easnfw_common_req_006` for the IFL UART RX Chunk Queue and
+:ref:`easnfw_common_req_015` for the handling of the ``reset`` messages.
+
+Requirement Statement
+^^^^^^^^^^^^^^^^^^^^^
+
+When a ``UART_RX_STOPPED`` event happens in the context of the UART interface
+used by
+IFL, the IFL UART module shall:
+
+#. put a message in the Error Handling Queue containing the
+   ``ERR_IFL_RX_UART_ERROR`` error without a timeout
+#. put a message in the IFL UART RX Chunk Queue without a timeout, with
+   ``reset`` set to ``true``
+
+Verification
+^^^^^^^^^^^^
+
+.. TODO
+
+.. _easnfw_common_req_010:
+
+EASNFW-COMMON-REQ-010: IFL UART Event Handler - Reception Disabled
+------------------------------------------------------------------
+
+Context
+^^^^^^^
+
+See :ref:`easnfw_common_req_006` for the IFL UART RX Chunk Queue,
+:ref:`easnfw_common_req_015` for the handling of the ``reset`` messages and
+:ref:`easnfw_common_req_007` for the UART reception buffers.
+
+Requirement Statement
+^^^^^^^^^^^^^^^^^^^^^
+
+When a ``UART_RX_DISABLED`` event happens in the context of the UART interface
+used by
+IFL, the IFL UART module shall:
+
+#. put a message in the IFL UART RX Chunk Queue without a timeout, with
+   ``reset`` set to ``true``
+#. enable the reception on ``ifl_rx_buf_a``
+#. set ``ifl_rx_next_buf`` to ``ifl_rx_buf_b``
+#. if enabling the reception failed:
+
+   #. put a message in the Error Handling Queue containing the
+      ``ERR_IFL_RX_UART_ENABLE_FAILED`` error without a timeout
+
+Verification
+^^^^^^^^^^^^
+
+.. TODO
+
+.. _easnfw_common_req_015:
+
+EASNFW-COMMON-REQ-015: IFL Frame Parser Thread
+----------------------------------------------
+
+Context
+^^^^^^^
+
+``ifl_chunk_msgq_data`` is the data of the messages exchanged via the IFL UART
+RX Chunk Queue (see :ref:`easnfw_common_req_006`), with the following fields:
+
+* ``data``: a chunk of data received through the IFL UART interface
+* ``len``: the length of the chunk, in bytes
+* ``time``: the time when the chunk was received
+* ``reset``: set if the frame being received, if any, shall be discarded
 
 Variables holding the state of the frame being received:
 
@@ -616,21 +752,32 @@ Variables holding the state of the frame being received:
   completely)
 * ``ifl_rx_last_chunk_time``: the time when the most recent chunk was received
 
+The complete frames are delivered to the IFL Command TX Thread (see
+:ref:`easnfw_common_req_004`) if they are acknowledgements or responses, and to
+the IFL Command RX Thread (see :ref:`easnfw_common_req_005`) otherwise, in
+messages of type ``ifl_rx_msgq_data``.
+
 Requirement Statement
 ^^^^^^^^^^^^^^^^^^^^^
 
-When the UART driver calls the IFL UART receive callback with a ``UART_RX_RDY``
-event, the IFL UART receive callback shall:
+The IFL Frame Parser Thread shall:
+
+#. **IFL Frame Parser Thread Main Loop**: get the next message from the IFL UART
+   RX Chunk Queue without a timeout
+#. if ``ifl_chunk_msgq_data.reset == true``:
+
+   #. set ``ifl_rx_frame_len`` and ``ifl_rx_frame_expected_len`` to ``0``
+   #. go to **IFL Frame Parser Thread Main Loop**
 
 #. if ``ifl_rx_frame_len`` is not ``0`` and more than
-   ``CONFIG_IFL_RX_INTERCHUNK_TIMEOUT`` milliseconds have passed since
-   ``ifl_rx_last_chunk_time``:
+   ``CONFIG_IFL_RX_INTERCHUNK_TIMEOUT`` milliseconds passed between
+   ``ifl_rx_last_chunk_time`` and ``ifl_chunk_msgq_data.time``:
 
    #. set ``ifl_rx_frame_len`` and ``ifl_rx_frame_expected_len`` to ``0``
 
-#. set ``ifl_rx_last_chunk_time`` to the current time
-#. **Byte Loop**: get the next byte of the received chunk, or return if there
-   are no more bytes
+#. set ``ifl_rx_last_chunk_time`` to ``ifl_chunk_msgq_data.time``
+#. **Byte Loop**: get the next byte of ``ifl_chunk_msgq_data.data``, or go to
+   **IFL Frame Parser Thread Main Loop** if there are no more bytes
 #. if ``ifl_rx_frame_len == 0`` and the byte is not the SOF marker:
 
    #. go to **Byte Loop**
@@ -652,8 +799,10 @@ event, the IFL UART receive callback shall:
 #. if ``ifl_rx_frame_expected_len`` is not ``0`` and ``ifl_rx_frame_len`` is
    equal to ``ifl_rx_frame_expected_len``:
 
-   #. put a message in the IFL Reception Message Queue containing
-      ``ifl_rx_frame`` and ``ifl_rx_frame_len`` without a timeout
+   #. if the frame type is an acknowledgement or a response, put a message in
+      the IFL Command TX Reply Queue containing ``ifl_rx_frame`` and
+      ``ifl_rx_frame_len`` without a timeout, otherwise put a message in the
+      IFL Command RX Message Queue containing them without a timeout
    #. if putting the message in the message queue failed:
 
       #. put a message in the Error Handling Queue containing the
@@ -662,113 +811,6 @@ event, the IFL UART receive callback shall:
    #. set ``ifl_rx_frame_len`` and ``ifl_rx_frame_expected_len`` to ``0``
 
 #. go to **Byte Loop**
-
-Verification
-^^^^^^^^^^^^
-
-.. TODO
-
-.. _easnfw_common_req_007:
-
-EASNFW-COMMON-REQ-007: IFL UART Receive Callback - Buffer Request
------------------------------------------------------------------
-
-Context
-^^^^^^^
-
-See :ref:`easnfw_common_req_006` for the general behavior of the IFL UART
-receive callback.
-
-The UART driver receives data into two buffers, ``ifl_rx_buf_a`` and
-``ifl_rx_buf_b``, used alternately so that data keeps being received while a
-buffer is being processed. ``ifl_rx_next_buf`` is the buffer to be given to the
-UART driver when it requests a new one.
-
-Requirement Statement
-^^^^^^^^^^^^^^^^^^^^^
-
-When the UART driver calls the IFL UART receive callback with a
-``UART_RX_BUF_REQUEST`` event, the IFL UART receive callback shall give
-``ifl_rx_next_buf`` to the UART driver.
-
-Verification
-^^^^^^^^^^^^
-
-.. TODO
-
-.. _easnfw_common_req_008:
-
-EASNFW-COMMON-REQ-008: IFL UART Receive Callback - Buffer Released
-------------------------------------------------------------------
-
-Context
-^^^^^^^
-
-See :ref:`easnfw_common_req_007` for the UART reception buffers.
-
-Requirement Statement
-^^^^^^^^^^^^^^^^^^^^^
-
-When the UART driver calls the IFL UART receive callback with a
-``UART_RX_BUF_RELEASED`` event, the IFL UART receive callback shall set
-``ifl_rx_next_buf`` to the released buffer.
-
-Verification
-^^^^^^^^^^^^
-
-.. TODO
-
-.. _easnfw_common_req_009:
-
-EASNFW-COMMON-REQ-009: IFL UART Receive Callback - Reception Stopped
---------------------------------------------------------------------
-
-Context
-^^^^^^^
-
-See :ref:`easnfw_common_req_006` for the variables holding the state of the
-frame being received.
-
-Requirement Statement
-^^^^^^^^^^^^^^^^^^^^^
-
-When the UART driver calls the IFL UART receive callback with a
-``UART_RX_STOPPED`` event, the IFL UART receive callback shall:
-
-#. put a message in the Error Handling Queue containing the
-   ``ERR_IFL_RX_UART_ERROR`` error without a timeout
-#. set ``ifl_rx_frame_len`` and ``ifl_rx_frame_expected_len`` to ``0``
-
-Verification
-^^^^^^^^^^^^
-
-.. TODO
-
-.. _easnfw_common_req_010:
-
-EASNFW-COMMON-REQ-010: IFL UART Receive Callback - Reception Disabled
----------------------------------------------------------------------
-
-Context
-^^^^^^^
-
-See :ref:`easnfw_common_req_006` for the variables holding the state of the
-frame being received and :ref:`easnfw_common_req_007` for the UART reception
-buffers.
-
-Requirement Statement
-^^^^^^^^^^^^^^^^^^^^^
-
-When the UART driver calls the IFL UART receive callback with a
-``UART_RX_DISABLED`` event, the IFL UART receive callback shall:
-
-#. set ``ifl_rx_frame_len`` and ``ifl_rx_frame_expected_len`` to ``0``
-#. enable the reception on ``ifl_rx_buf_a``
-#. set ``ifl_rx_next_buf`` to ``ifl_rx_buf_b``
-#. if enabling the reception failed:
-
-   #. put a message in the Error Handling Queue containing the
-      ``ERR_IFL_RX_UART_ENABLE_FAILED`` error without a timeout
 
 Verification
 ^^^^^^^^^^^^

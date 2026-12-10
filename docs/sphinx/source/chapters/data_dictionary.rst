@@ -4,7 +4,8 @@ Data Dictionary
 
 This chapter lists the variables, constants and structures referenced in the
 requirements. The **Firmware** column indicates in which firmware each item
-exists: EASNFW-SENSOR, EASNFW-CLOUD or both. See :doc:`objects` for threads, queues,
+exists: EASNFW-SENSOR, EASNFW-CLOUD or both. See :doc:`objects` for threads,
+queues,
 semaphores and other objects.
 
 Kconfig Project Parameters
@@ -31,6 +32,19 @@ used by requirements whose behavior differs between the components.
      - Time to wait for the acknowledgement of a transmitted IFL command, in
        milliseconds
      - ``100``
+   * - ``CONFIG_IFL_UART_BAUDRATE``
+     - Both
+     - Baud rate of the IFL UART interface, in baud
+     - ``1000000``
+   * - ``CONFIG_IFL_UART_RX_BUF_SIZE``
+     - Both
+     - Size of each of the IFL UART reception buffers, in bytes
+     - ``256``
+   * - ``CONFIG_IFL_UART_TX_MUTEX_TIMEOUT``
+     - Both
+     - Time to wait for ``ifl_uart_tx_mutex`` when transmitting a frame, in
+       milliseconds
+     - ``100``
    * - ``CONFIG_IFL_CMD_FW_INFO_MAX_ATTEMPTS``
      - Both
      - Maximum number of attempts to transmit ``IFL_CMD_FW_INFO``
@@ -46,12 +60,12 @@ used by requirements whose behavior differs between the components.
      - ``50``
    * - ``CONFIG_IFL_TX_ASYNC_MSGQ_PUT_TIMEOUT``
      - Both
-     - Time to wait for space in the IFL Transmission Message Queue when
+     - Time to wait for space in the IFL Command TX Message Queue when
        handling an asynchronous transmission request, in milliseconds
      - ``100``
    * - ``CONFIG_IFL_TX_SYNC_MSGQ_PUT_TIMEOUT``
      - Both
-     - Time to wait for space in the IFL Transmission Message Queue when
+     - Time to wait for space in the IFL Command TX Message Queue when
        handling a synchronous transmission request, in milliseconds
      - ``100``
    * - ``CONFIG_IFL_TX_SYNC_MUTEX_TIMEOUT``
@@ -61,8 +75,8 @@ used by requirements whose behavior differs between the components.
      - ``5000``
    * - ``CONFIG_IFL_TX_MSG_HANDLE_START_TIMEOUT``
      - Both
-     - Time for the IFL Transmission Thread to finish handling the other
-       messages in the IFL Transmission Message Queue, in milliseconds
+     - Time for the IFL Command TX Thread to finish handling the other
+       messages in the IFL Command TX Message Queue, in milliseconds
      - ``5000``
    * - ``CONFIG_IFL_TX_MSG_HANDLE_FINISH_TIMEOUT_MARGIN``
      - Both
@@ -84,7 +98,8 @@ Global variables are shared across requirements.
      - Description and possible values
    * - ``g_ifl_init_status``
      - Both
-     - Result of the IFL module initialization; see :ref:`ifl_init_status_values`
+     - Result of the IFL module initialization; see
+       :ref:`ifl_init_status_values`
    * - ``g_peer_handshake_status``
      - Both
      - Result of the peer firmware handshake; see
@@ -130,27 +145,22 @@ IFL Module Variables
    * - ``ifl_tx_seq``
      - Both
      - Sequence number of the command being transmitted
+   * - ``ifl_tx_cmd_time``
+     - Both
+     - Time when the command being transmitted was sent
+   * - ``ifl_tx_ack_time``
+     - Both
+     - Time when the acknowledgement of the command being transmitted was
+       received
    * - ``ifl_next_tx_seq``
      - Both
      - Sequence number to be used by the next transmitted command
    * - ``ifl_cmd_attempt_cnt``
      - Both
      - Number of transmission attempts made for the current command
-   * - ``ifl_ack_waiting``
-     - Both
-     - ``true`` while the IFL Transmission Thread waits for an acknowledgement
-   * - ``ifl_response_waiting``
-     - Both
-     - ``true`` while the IFL Transmission Thread waits for a response
-   * - ``ifl_ack_status``
-     - Both
-     - Status received in the acknowledgement; see :ref:`ifl_stat_values`
-   * - ``ifl_response``
-     - Both
-     - Response data received in the response frame
    * - ``ifl_rx_status``
      - Both
-     - Status of the command being handled by the IFL Reception Thread; see
+     - Status of the command being handled by the IFL Command RX Thread; see
        :ref:`ifl_stat_values`
    * - ``ifl_rx_response``
      - Both
@@ -193,8 +203,8 @@ IFL Module Variables
 IFL Status Values
 -----------------
 
-Status values sent in IFL acknowledgements (``ifl_ack_status``,
-``ifl_rx_status``, ``ifl_last_rx_status``). A command is accepted if its
+Status values sent in IFL acknowledgements (``ifl_rx_status``,
+``ifl_last_rx_status``). A command is accepted if its
 status is ``IFL_STAT__OK``. The values are the ones of the pre-refactor
 protocol that apply to the current requirements (fragmentation-related values
 are left out until they are required).
@@ -243,9 +253,11 @@ values are an implementation decision.
    * - ``IFL_INIT_STATUS_SYNC_OBJ_CREATE_FAILED``
      - Creating ``ifl_sync_tx_mutex`` or one of the IFL semaphores failed
    * - ``IFL_INIT_STATUS_TX_THREAD_FAILED``
-     - Creating or starting the IFL Transmission Thread failed
+     - Creating or starting the IFL Command TX Thread failed
    * - ``IFL_INIT_STATUS_RX_THREAD_FAILED``
-     - Creating or starting the IFL Reception Thread failed
+     - Creating or starting the IFL Command RX Thread failed
+   * - ``IFL_INIT_STATUS_FRAME_PARSER_THREAD_FAILED``
+     - Creating or starting the IFL Frame Parser Thread failed
 
 .. _peer_handshake_status_values:
 
@@ -283,11 +295,13 @@ Values of the status returned by IFL transmission requests.
    * - ``IFL_TX_REQ_STATUS_MUTEX_TIMEOUT``
      - Locking ``ifl_sync_tx_mutex`` timed out
    * - ``IFL_TX_REQ_STATUS_MSGQ_PUT_TIMEOUT``
-     - Putting the message in the IFL Transmission Message Queue timed out
+     - Putting the message in the IFL Command TX Message Queue timed out
    * - ``IFL_TX_REQ_STATUS_START_HANDLE_TIMEOUT``
-     - The IFL Transmission Thread did not start handling the message in time
+     - The IFL Command TX Thread did not start handling the message in time
    * - ``IFL_TX_REQ_STATUS_FINISH_HANDLE_TIMEOUT``
-     - The IFL Transmission Thread did not finish handling the message in time
+     - The IFL Command TX Thread did not finish handling the message in time
+
+.. _dd_constants:
 
 Constants and Enumerations
 ==========================
@@ -305,8 +319,8 @@ Constants and Enumerations
    * - ``UART_RX_RDY``, ``UART_RX_BUF_REQUEST``, ``UART_RX_BUF_RELEASED``,
        ``UART_RX_STOPPED``, ``UART_RX_DISABLED``
      - Both
-     - Zephyr asynchronous UART API events handled by the IFL UART receive
-       callback
+     - Zephyr asynchronous UART API events handled by the IFL UART module
+       (see :ref:`objects_ifl_uart_events`)
    * - ``ERR_IFL_INIT_FAILED``
      - Both
      - IFL module initialization failed
@@ -316,21 +330,31 @@ Constants and Enumerations
    * - ``ERR_IFL_RX_THREAD_INVALID_CRC``
      - Both
      - Received frame with an invalid CRC
-   * - ``ERR_IFL_RX_THREAD_UNEXPECTED_ACK``
+   * - ``ERR_IFL_TX_THREAD_INVALID_CRC``
+     - Both
+     - Received an acknowledgement or response with an invalid CRC
+   * - ``ERR_IFL_TX_THREAD_UNEXPECTED_ACK``
      - Both
      - Received an unexpected acknowledgement
-   * - ``ERR_IFL_RX_THREAD_UNEXPECTED_RSP``
+   * - ``ERR_IFL_TX_THREAD_UNEXPECTED_RSP``
      - Both
      - Received an unexpected response
+   * - ``ERR_IFL_UART_TX_MUTEX_TIMEOUT``
+     - Both
+     - Could not lock ``ifl_uart_tx_mutex`` to transmit a frame
    * - ``ERR_IFL_RX_THREAD_UNKNOWN_FRAME_TYPE``
      - Both
      - Received a frame of an unknown type
    * - ``ERR_IFL_RX_OVERSIZED_PAYLOAD``
      - Both
      - Received a frame header with a payload length greater than the maximum
+   * - ``ERR_IFL_RX_CHUNK_QUEUE_FULL``
+     - Both
+     - Could not put a received chunk in the IFL UART RX Chunk Queue
    * - ``ERR_IFL_RX_MSGQ_FULL``
      - Both
-     - Could not put a received frame in the IFL Reception Message Queue
+     - Could not put a received frame in the IFL Command RX Message Queue or in
+       the IFL Command TX Reply Queue
    * - ``ERR_IFL_RX_UART_ERROR``
      - Both
      - UART reception stopped because of an error
@@ -341,10 +365,12 @@ Constants and Enumerations
 Structures
 ==========
 
+.. _dd_ifl_tx_msgq_data:
+
 ``ifl_tx_msgq_data``
 --------------------
 
-Data of the messages exchanged via the IFL Transmission Message Queue. Exists
+Data of the messages exchanged via the IFL Command TX Message Queue. Exists
 in both firmwares.
 
 .. list-table::
@@ -361,7 +387,7 @@ in both firmwares.
    * - ``tx_param.max_attempts``
      - Maximum number of transmission attempts
    * - ``tx_param.wait_for_response``
-     - ``true`` if the IFL Transmission Thread should wait for the response,
+     - ``true`` if the IFL Command TX Thread should wait for the response,
        only applicable to commands that require a response
    * - ``tx_param.response_timeout``
      - Response timeout in milliseconds, only applicable to commands that
@@ -383,11 +409,13 @@ in both firmwares.
    * - ``results.response``
      - Command response, if at least one attempt received a response in time
 
+.. _dd_ifl_rx_msgq_data:
+
 ``ifl_rx_msgq_data``
 --------------------
 
-Data of the messages exchanged via the IFL Reception Message Queue. Exists in
-both firmwares.
+Data of the messages exchanged via the IFL Command RX Message Queue and the IFL
+Command TX Reply Queue. Exists in both firmwares.
 
 .. list-table::
    :header-rows: 1
@@ -399,3 +427,26 @@ both firmwares.
      - Complete received frame (SOF, header, payload and CRC)
    * - ``len``
      - Length of the received frame, in bytes
+
+.. _dd_ifl_chunk_msgq_data:
+
+``ifl_chunk_msgq_data``
+-----------------------
+
+Data of the messages exchanged via the IFL UART RX Chunk Queue. Exists in both
+firmwares.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Field
+     - Description
+   * - ``data``
+     - Chunk of data received through the IFL UART interface
+   * - ``len``
+     - Length of the chunk, in bytes
+   * - ``time``
+     - Time when the chunk was received
+   * - ``reset``
+     - ``true`` if the frame being received, if any, shall be discarded

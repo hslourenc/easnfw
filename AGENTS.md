@@ -53,6 +53,17 @@
   "therefore the callback must not block"); they follow from the statement.
 - Use "shall" only in requirement statements, never elsewhere in the
   requirements chapters.
+- Each requirement is owned by a specific module, thread or other named
+  actor (for example, "the IFL UART module"), not by an anonymous callback or
+  function; list events and similar triggers in the objects chapter.
+
+## Design considerations
+
+- The inter-firmware communication runs at a high baud rate (1 Mbaud) and
+  receives large chunks of data. Consider this in design decisions affecting
+  the communication between the firmwares, for example by keeping the UART
+  event handlers (interrupt context) short and doing the data processing in
+  threads.
 
 ## Building the documentation
 
