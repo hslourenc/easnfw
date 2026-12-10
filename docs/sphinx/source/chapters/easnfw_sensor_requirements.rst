@@ -35,89 +35,59 @@ Requirement Statement
 When mcuboot boots EASNFW-SENSOR, :ref:`sensor_req_env_sensor_init`, the
 Manager module shall:
 
-#. initialize IFL and update ``ifl_init_status``
-#. request an IFL transaction to send the ``IFL_CMD_FW_INFO`` command to
-   EASNFW-CLOUD
-#. update ``easnfw_cloud_acked_ifl_cmd_fw_info``,
-   ``easnfw_cloud_accepted_ifl_cmd_fw_info`` and
-   ``easnfw_cloud_responded_ifl_cmd_fw_info`` according to the results of the
-   transaction
-#. if EASNFW-CLOUD responded to the command:
+#. initialize the IFL module
+#. if IFL module initialization failed:
 
-   #. update ``easnfw_cloud_ver`` and ``nrf9151_resetreas`` with the contents
-      of EASNFW-CLOUD's response
+   #. update ``ifl_init_status`` to indicate that IFL module initialization
+      failed
+   #. set ``enter_diag_state_reas`` to ``IFL_INIT_FAILED`` and enter diagnostic
+      state
 
 #. else:
-   
-   #.  set ``enter_diag_state_reas`` to ``IFL_INIT_FAILED`` and enter
-       diagnostic state
 
+   #. request the IFL module to perform a synchronous IFL transaction with the
+      following parameters:
 
-
-#. set ``easnfw_cloud_acked_ifl_cmd``, ``easnfw_cloud_accepted_ifl_cmd``
-   and ``easnfw_cloud_responded_ifl_cmd`` to ``false``
-#. set ``ifl_cmd_retry_cnt`` to ``0``
-#. **Send IFL_CMD_FW_INFO Loop**: add ``IFL_CMD_FW_INFO`` to IFL's transmission
-   buffer
-#. if the IFL module reports that the command was sent within
-   ``CONFIG_IFL_CMD_HANDLED_TIMEOUT`` seconds:
-
-   #. update ``easnfw_cloud_acked_ifl_cmd``, ``easnfw_cloud_accepted_ifl_cmd``
-      and ``easnfw_cloud_responded_ifl_cmd``
-
-   #. if the command is acknowledged and the ACK status indicates that the
-      command was accepted:
-
-      #. set ``easnfw_cloud_acked_ifl_cmd`` and ``easnfw_cloud_accepted_ifl_cmd``
-         to ``true``
-      #. if the response is received within ``CONFIG_IFL_CMD_FW_INFO_TIMEOUT``
-         seconds:
-
-         #. set ``easnfw_cloud_responded_ifl_cmd`` to ``true``
-         #. update ``easnfw_cloud_ver`` and ``nrf9151_resetreas`` with
-            EASNFW-CLOUD's response
+      * ``cmd``: ``IFL_CMD_FW_INFO``
+      * ``req_tid``: ID of the main thread
+      * ``max_attempts``: ``CONFIG_IFL_CMD_FW_INFO_MAX_ATTEMPTS``
+      * ``wait_for_response``: ``true``
+      * ``response_timeout``: ``CONFIG_IFL_CMD_FW_INFO_RESPONSE_TIMEOUT``
       
-      #. else:
+   #. update the following variables according to the results of the
+      transaction returned by the IFL module:
+      
+      * ``ifl_init_ack_timed_out``: ``cmd_acked``
+      * ``ifl_init_cmd_acked``: ``cmd_acked``
+      * ``ifl_init_cmd_accepted``: ``cmd_accepted``
+      * ``ifl_init_response_timed_out``: ``response_timed_out``
+      * ``easnfw_cloud_ver``: EASNFW-CLOUD's version parsed from ``response``
+        if ``cmd_accepted == true`` and ``response_timed_out == false``
+      * ``nrf9151_resetreas``: nRF9151 reset reason parsed from ``response`` if
+        ``cmd_accepted == true`` and ``response_timed_out == false``
 
-         #. if ``ifl_cmd_retry_cnt > CONFIG_IFL_CMD_FW_INFO_MAX_RETRY`` times:
+   #. if ``ifl_init_cmd_acked == false`` or ``ifl_init_cmd_accepted == false``
+      or ``ifl_init_response_timed_out == true``:
 
-            #. set ``enter_diag_state_reas`` to ``IFL_INIT_FAILED``
-            #. enter diagnostic state
-         
-         #. else:
-
-            #. increment ``ifl_cmd_retry_cnt`` and go to **Send IFL_CMD_FW_INFO
-               Loop**
-
-   #. if the command is acknowledged and the ACK status indicates that the command
-      was not accepted:
-
-      #. enter diagnostic state
+      #. update ``ifl_init_status`` to indicate that IFL initialization failed
+      #. set ``enter_diag_state_reas`` to ``IFL_INIT_FAILED`` and enter
+         diagnostic state
 
    #. else:
 
-      #. if ``ifl_cmd_retry_cnt > CONFIG_IFL_CMD_FW_INFO_MAX_RETRY`` times:
+      #. Update the following variables according to the results of the
+         transaction returned by the IFL module:
 
-         #. set ``enter_diag_state_reas`` to ``IFL_INIT_FAILED``
-         #. enter diagnostic state
+         * ``easnfw_cloud_ver``: EASNFW-CLOUD's version parsed from
+           ``response`` if ``cmd_accepted == true`` and ``response_timed_out ==
+           false``
+         * ``nrf9151_resetreas``: nRF9151 reset reason parsed from
+           ``response`` if ``cmd_accepted == true`` and ``response_timed_out ==
+           false``
 
-      #. else:
+      #. update ``ifl_init_status`` to indicate that IFL initialization
+         succeeded
 
-         #. increment ``ifl_cmd_retry_cnt`` and go to **Send IFL_CMD_FW_INFO
-            Loop**
-
-#. else:
-
-   #. set ``enter_diag_state_reas`` to ``IFL_INIT_FAILED``
-   #. enter diagnostic state
-
-Comments
-^^^^^^^^
-
-One send of an IFL command already accounts for IFL's internal retry logic if
-the command is not acknowledged. This means that, "command not acknowledged" on
-the requirement statemen means that none of IFL's attempts to deliver the
-command for one send was acknowledged.
 
 Verification
 ^^^^^^^^^^^^
