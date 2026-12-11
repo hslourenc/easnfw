@@ -2,6 +2,7 @@ import unittest
 import importlib
 import io
 import json
+import struct
 import subprocess
 import sys
 import tempfile
@@ -34,6 +35,30 @@ class FakeShell:
 
 
 class TestCases(unittest.TestCase):
+    def test_cloud_cases_use_remote_commands_and_expected_version(self):
+        image = b"image 1.2.3-mcubootreq001"
+        for index, case in enumerate(easnfwcli.CLOUD_CASES):
+            with self.subTest(case=case):
+                shell = MagicMock()
+                after = easnfwcli.CANDIDATE_VERSION if index == 3 else "0.1.0-official"
+                shell.version.side_effect = ["0.1.0-official", after]
+                easnfwcli.run_case(shell, case, image, easnfwcli.CANDIDATE_VERSION)
+                self.assertEqual(shell.mock_calls, [
+                    unittest.mock.call.reset(),
+                    unittest.mock.call.version("cloud"),
+                    unittest.mock.call.upload(image, "cloud"),
+                    unittest.mock.call.command("fw_upgrade cloud"),
+                    unittest.mock.call.command("reset cloud"),
+                    unittest.mock.call.version("cloud"),
+                ])
+
+    def test_cloud_valid_case_rejects_unchanged_version(self):
+        shell = MagicMock()
+        shell.version.return_value = "0.1.0-official"
+        with self.assertRaisesRegex(RuntimeError, "expected version"):
+            easnfwcli.run_case(shell, easnfwcli.CLOUD_CASES[3],
+                              b"image 1.2.3-mcubootreq001", easnfwcli.CANDIDATE_VERSION)
+
     def test_rejected_images_preserve_original_version(self):
         image = b"image 1.2.3-mcubootreq001"
         for case in easnfwcli.CASES[:3]:
@@ -69,6 +94,15 @@ class TestCases(unittest.TestCase):
                          f"fw_img_data sensor {bytes(range(32)).hex()} 0")
         self.assertEqual(command.call_args_list[1].args[0],
                          "fw_img_data sensor 202122ff 32")
+
+    def test_cloud_chunk_padding_and_offsets(self):
+        shell = easnfwcli.Shell(None)
+        with patch.object(shell, "command") as command:
+            shell.upload(bytes(range(35)), "cloud")
+        self.assertEqual(command.call_args_list[0].args[0],
+                         f"fw_img_data cloud {bytes(range(32)).hex()} 0")
+        self.assertEqual(command.call_args_list[1].args[0],
+                         "fw_img_data cloud 202122ff 32")
 
     def test_upload_reports_coarse_progress(self):
         shell = easnfwcli.Shell(None)
@@ -169,6 +203,115 @@ class TestMain(unittest.TestCase):
 
     def suite(self):
         return next(Path(self.runs.name).glob("*-all-*"))
+
+    def test_cloud_requires_correct_device_id(self):
+        with patch("easnfwcli.select_port") as select:
+            result = easnfwcli.main(["--device-id", "123", easnfwcli.CLOUD_CASES[0]])
+        self.assertEqual(result, 1)
+        select.assert_not_called()
+        self.assertIn("--cloud-device-id", self.report()["error"])
+
+    def test_cloud_timeout_default_accounts_for_image_swap(self):
+        with patch("easnfwcli.run_single", return_value=(0, None, {})) as run:
+            self.assertEqual(easnfwcli.main([easnfwcli.CLOUD_CASES[0]]), 0)
+        self.assertEqual(run.call_args.args[0].timeout, 120)
+
+    def test_cloud_suite_runs_valid_case_last(self):
+        with patch("easnfwcli.Path.read_bytes", return_value=b"image"), \
+             patch("easnfwcli.select_port", return_value="/dev/test"), \
+             patch("easnfwcli.serial.Serial"), patch("easnfwcli.Shell"), \
+             patch("easnfwcli.common_prepare.baseline_cloud_version"), \
+             patch("easnfwcli.common_prepare.prepare_cloud") as common, \
+             patch("easnfwcli.run_case") as run, \
+             patch("easnfwcli.common_post.run_cloud") as post, \
+             patch("easnfwcli.candidate.prepare") as prepare:
+            result = easnfwcli.main(["--common-prep", "--cloud-device-id", "456",
+                                     "all-cloud"])
+        self.assertEqual(result, 0)
+        self.assertEqual([call.args[1] for call in run.call_args_list],
+                         list(easnfwcli.CLOUD_CASES))
+        self.assertEqual([call.args[0] for call in prepare.call_args_list],
+                         list(easnfwcli.CLOUD_KINDS))
+        self.assertEqual(post.call_count, 4)
+        common.assert_called_once()
+
+    def test_cloud_case_prepares_and_restores_cloud_on_failure(self):
+        with patch("easnfwcli.Path.read_bytes", return_value=b"image"), \
+             patch("easnfwcli.select_port", return_value="/dev/test"), \
+             patch("easnfwcli.serial.Serial"), patch("easnfwcli.Shell"), \
+             patch("easnfwcli.common_prepare.baseline_cloud_version"), \
+             patch("easnfwcli.candidate.prepare") as prepare, \
+             patch("easnfwcli.run_case", side_effect=RuntimeError("test failed")), \
+             patch("easnfwcli.common_post.run_cloud") as post:
+            result = easnfwcli.main(["--cloud-device-id", "456", easnfwcli.CLOUD_CASES[3]])
+        self.assertEqual(result, 1)
+        self.assertEqual(prepare.call_args.args[0], "valid")
+        self.assertEqual(prepare.call_args.kwargs["component"], "cloud")
+        self.assertEqual(post.call_args.args[1], "456")
+        self.assertEqual(self.report()["case_error"], "test failed")
+
+    def test_cloud_valid_case_restores_after_remote_upgrade(self):
+        class Port:
+            version = "0.1.0-official"
+            commands = []
+
+            def __init__(self, *args, **kwargs):
+                self.pending = b""
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                pass
+
+            @property
+            def in_waiting(self):
+                return len(self.pending)
+
+            def write(self, data):
+                command = data.decode("ascii").strip()
+                if not command:
+                    self.pending += b"uart:~$ "
+                    return
+                self.commands.append(command)
+                name = command.split()[0]
+                if command == "reset cloud":
+                    Port.version = easnfwcli.CANDIDATE_VERSION
+                response = f"EASNFW-CLI:RSP:BEGIN CMD={name} STATUS=0"
+                if name == "print_fw_ver":
+                    response += f" RSPDATA={Port.version}"
+                self.pending += (response + " EASNFW-CLI:RSP:END\r\n").encode("ascii")
+                if command == "reset sensor":
+                    self.pending += easnfwcli.RESET_EVENT + b"\r\n"
+                self.pending += b"uart:~$ "
+
+            def read(self, size):
+                data, self.pending = self.pending[:size], self.pending[size:]
+                return data
+
+        def flash(device, log_path):
+            self.assertEqual(device, "456")
+            Port.version = "0.1.0-official"
+
+        image = Path(self.runs.name) / "candidate.bin"
+        image.write_bytes(b"image 1.2.3-mcubootreq001")
+        with patch("easnfwcli.serial.Serial", Port), \
+             patch("easnfwcli.common_prepare.baseline_cloud_version",
+                   return_value="0.1.0-official"), \
+             patch("easnfwcli.common_prepare.flash_cloud", side_effect=flash) as restore:
+            result = easnfwcli.main(["--port", "/dev/test", "--cloud-device-id", "456",
+                                     "--skip-case-prep", "--image", str(image),
+                                     easnfwcli.CLOUD_CASES[3]])
+        self.assertEqual(result, 0)
+        restore.assert_called_once()
+        self.assertIn("reset sensor", Port.commands)
+        self.assertIn("fw_upgrade cloud", Port.commands)
+        self.assertIn("reset cloud", Port.commands)
+        self.assertTrue(any(command.startswith("fw_img_data cloud ") for command in Port.commands))
+        report = self.report()
+        self.assertEqual(report["restoration"], "verified")
+        self.assertEqual(report["version_before_restoration"], easnfwcli.CANDIDATE_VERSION)
+        self.assertEqual(report["version_after_restoration"], "0.1.0-official")
 
     def test_all_runs_all_cases_and_summarizes_failures(self):
         def execute(shell, case, image, version):
@@ -489,6 +632,69 @@ class TestMain(unittest.TestCase):
 
 
 class TestPreparation(unittest.TestCase):
+    def test_cloud_candidate_signs_combined_image_with_padding(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            baseline = root / "baseline"
+            config = baseline / "app/zephyr/.config"
+            config.parent.mkdir(parents=True)
+            key = root / "baseline.pem"
+            key.touch()
+            config.write_text(f'CONFIG_MCUBOOT_SIGNATURE_KEY_FILE="{key}"\n')
+            imgtool = root / "bootloader/mcuboot/scripts/imgtool.py"
+            imgtool.parent.mkdir(parents=True)
+            imgtool.touch()
+
+            def build(*args, **kwargs):
+                build_dir = Path(args[args.index("-d") + 1])
+                signed = build_dir / "app/zephyr/zephyr.signed.bin"
+                signed.parent.mkdir(parents=True)
+                header = struct.pack("<IIHHIIBBHII", 0x96F3B83D, 0x50000, 0x200,
+                                     0, 0, 0x100, 1, 2, 3, 4, 0)
+                signed.write_bytes(header + candidate.VERSION.encode("ascii"))
+
+            with patch.object(common_prepare, "CLOUD_BUILD", baseline), \
+                 patch.object(common_prepare, "baseline_cloud_version"), \
+                 patch.object(common_prepare, "workspace", return_value=root), \
+                 patch.object(common_prepare, "west", side_effect=build), \
+                 patch.object(candidate.subprocess, "run") as run:
+                candidate.prepare("wrong-key", root / "output.bin", candidate.VERSION,
+                                  component="cloud")
+            sign = run.call_args_list[-1].args[0]
+            self.assertIn("--pad-header", sign)
+            self.assertEqual(sign[sign.index("--slot-size") + 1], str(0x70000))
+            self.assertEqual(Path(sign[-2]).name, "tfm_merged.hex")
+            self.assertEqual(Path(sign[-1]), root / "output.bin")
+
+    def test_cloud_source_copy_includes_shared_firmware(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = candidate._copy_sources(Path(directory), "cloud")
+            self.assertEqual(source.relative_to(directory), Path("fw/easnfw-cloud/app"))
+            self.assertEqual((source / "VERSION").read_text(),
+                             (common_prepare.CLI_DIR / "VERSION.mcubootreq001").read_text())
+            self.assertTrue((Path(directory) / "fw/shared/ifl/ifl.c").is_file())
+
+    def test_cloud_post_restores_on_unknown_version(self):
+        read = MagicMock(side_effect=[RuntimeError("no response"), "0.1.0-official"])
+        report = {}
+        with patch.object(common_prepare, "baseline_cloud_version", return_value="0.1.0-official"), \
+             patch.object(common_prepare, "flash_cloud") as flash:
+            with self.assertRaisesRegex(RuntimeError, "could not check running version"):
+                common_post.run_cloud(read, "456", report)
+        flash.assert_called_once_with("456", log_path=None)
+        self.assertEqual(report["restoration"], "verified")
+
+    def test_cloud_post_warns_and_restores_candidate(self):
+        read = MagicMock(side_effect=["1.2.3-mcubootreq001", "0.1.0-official"])
+        report = {}
+        with patch.object(common_prepare, "baseline_cloud_version", return_value="0.1.0-official"), \
+             patch.object(common_prepare, "flash_cloud") as flash, \
+             patch("sys.stderr", new_callable=io.StringIO) as stderr:
+            common_post.run_cloud(read, "456", report)
+        self.assertIn("WARNING", stderr.getvalue())
+        flash.assert_called_once_with("456", log_path=None)
+        self.assertEqual(report["restoration"], "verified")
+
     def test_documented_case_identifiers(self):
         self.assertEqual(easnfwcli.CASES, tuple(
             f"easnfw-common-req-001-tc-{number:03d}" for number in range(1, 5)
@@ -552,6 +758,16 @@ class TestPreparation(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 candidate.prepare("valid", path.with_name("missing.bin"),
                                   "custom-version", custom_image=True)
+
+    def test_candidate_source_copy_includes_shared_firmware(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = candidate._copy_sources(Path(directory))
+            self.assertEqual(source.relative_to(directory), Path("fw/easnfw-sensor/app"))
+            self.assertEqual((source / "VERSION").read_text(),
+                             (common_prepare.CLI_DIR / "VERSION.mcubootreq001").read_text())
+            self.assertTrue((source / "../../shared/ifl/ifl.c").is_file())
+            self.assertTrue((source / "../../shared/initialization/initialization.c").is_file())
+            self.assertFalse((source / "build").exists())
 
 
 class TestPost(unittest.TestCase):

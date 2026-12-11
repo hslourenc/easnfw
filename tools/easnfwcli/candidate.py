@@ -14,15 +14,35 @@ VERSION = "1.2.3-mcubootreq001"
 SLOT_SIZE = 0x74000
 
 
-def prepare(kind, output, candidate_version, custom_image=False, log_dir=None):
+def _copy_sources(root, component="sensor"):
+    source = root / f"fw/easnfw-{component}/app"
+    source.parent.mkdir(parents=True)
+    app = common_prepare.APP if component == "sensor" else common_prepare.CLOUD_APP
+    shutil.copytree(app, source, ignore=shutil.ignore_patterns("build*"))
+    shutil.copytree(common_prepare.REPO / "fw/shared", root / "fw/shared",
+                    ignore=shutil.ignore_patterns("build*"))
+    shutil.copyfile(common_prepare.CLI_DIR / "VERSION.mcubootreq001", source / "VERSION")
+    return source
+
+
+def prepare(kind, output, candidate_version, custom_image=False, log_dir=None, *,
+            component="sensor"):
+    if component not in ("sensor", "cloud"):
+        raise ValueError(f"unknown firmware component: {component}")
     if custom_image:
         if not output.is_file():
             raise FileNotFoundError(f"candidate image not found: {output}")
         return
     if candidate_version != VERSION:
         raise ValueError("a custom candidate version requires --image and a prebuilt image")
-    common_prepare.baseline_version()
-    config = (common_prepare.BUILD / "app/zephyr/.config").read_text()
+    if component == "sensor":
+        common_prepare.baseline_version()
+        baseline_build, board, slot_size = common_prepare.BUILD, common_prepare.BOARD, SLOT_SIZE
+    else:
+        common_prepare.baseline_cloud_version()
+        baseline_build, board, slot_size = (
+            common_prepare.CLOUD_BUILD, common_prepare.CLOUD_BOARD, 0x70000)
+    config = (baseline_build / "app/zephyr/.config").read_text()
     key = re.search(r'^CONFIG_MCUBOOT_SIGNATURE_KEY_FILE="([^"]+)"', config, re.MULTILINE)
     if not key:
         raise RuntimeError("cannot determine baseline signing key")
@@ -35,29 +55,29 @@ def prepare(kind, output, candidate_version, custom_image=False, log_dir=None):
 
     with tempfile.TemporaryDirectory(prefix="easnfwcli-candidate-") as directory:
         root = Path(directory)
-        source = root / "app"
-        shutil.copytree(common_prepare.APP, source, ignore=shutil.ignore_patterns("build*"))
-        shutil.copyfile(common_prepare.CLI_DIR / "VERSION.mcubootreq001", source / "VERSION")
+        source = _copy_sources(root, component)
         build = root / "build"
-        common_prepare.west("build", "--sysbuild", "--pristine", "-b", common_prepare.BOARD,
+        common_prepare.west("build", "--sysbuild", "--pristine", "-b", board,
                             source, "-d", build, "--", "-DEXTRA_CONF_FILE=verif.conf",
                             f'-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE="{key.group(1)}"',
                             log_path=log_dir / "candidate-build.log" if log_dir else None,
-                            description=f"Building EASNFW-SENSOR candidate for {output.name}")
+                            description=f"Building EASNFW-{component.upper()} candidate for {output.name}")
         signed = build / "app/zephyr/zephyr.signed.bin"
-        raw = signed.with_name("zephyr.bin")
+        raw = signed.with_name("zephyr.bin" if component == "sensor" else "tfm_merged.hex")
         image = signed.read_bytes()
         if VERSION.encode("ascii") not in image or len(image) < 32:
             raise ValueError("candidate build has an unexpected version or incomplete header")
         magic, load, header, _, _, flags, major, minor, revision, build_num, _ = \
             struct.unpack_from("<IIHHIIBBHII", image)
-        if magic != 0x96F3B83D or flags != 0x100 or len(image) >= SLOT_SIZE:
+        if magic != 0x96F3B83D or flags != 0x100 or len(image) >= slot_size:
             raise ValueError("unexpected MCUboot image header or image exceeds slot size")
         output.parent.mkdir(parents=True, exist_ok=True)
         tool = [sys.executable, str(imgtool)]
         sign = tool + ["sign", "--version", f"{major}.{minor}.{revision}+{build_num}",
-                       "--slot-size", str(SLOT_SIZE), "--header-size", str(header),
+                       "--slot-size", str(slot_size), "--header-size", str(header),
                        "--align", "4", "--rom-fixed", str(load)]
+        if component == "cloud":
+            sign.append("--pad-header")
         if kind == "unsigned":
             subprocess.run(sign + [str(raw), str(output)], check=True)
         elif kind == "wrong-key":

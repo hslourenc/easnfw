@@ -98,4 +98,6 @@ config EASNFW_IFL_UART_RX_RING_BUF_SIZE
 
 endif # EASNFW_IFL_UART
 
+rsource "../../shared/ifl/Kconfig"
+
 source "Kconfig.zephyr"

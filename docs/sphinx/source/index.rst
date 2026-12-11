@@ -21,5 +21,6 @@ EASNFW
    chapters/objects
    chapters/verification
    chapters/test_cases
+   chapters/open_items
    chapters/source_doc
 

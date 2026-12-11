@@ -144,10 +144,12 @@ Currently supported ``CASE`` values:
 * ``easnfw-common-req-001-tc-004`` (:ref:`easnfw_common_req_001_tc_004`)
 * ``easnfw-common-req-001-tc-005`` through ``easnfw-common-req-001-tc-008``
   (:ref:`easnfw_common_req_001_tc_005` to :ref:`easnfw_common_req_001_tc_008`,
-  EASNFW-CLOUD counterparts; not implemented)
-* ``all``: runs all test cases using the passed ``COMMON-OPTIONS`` for all of
+  EASNFW-CLOUD counterparts)
+* ``all``: runs EASNFW-SENSOR cases 001 through 004 using the passed ``COMMON-OPTIONS`` for all of
   them, except for ``--common-prep``, which is only used on the first test case
   run. ``CASE-SPECIFIC-OPTIONS`` cannot be used with ``all``.
+* ``all-cloud``: runs EASNFW-CLOUD cases 005 through 008 with the same option
+  handling as ``all``.
 
 ``COMMON-OPTIONS``:
 
@@ -155,37 +157,44 @@ Currently supported ``CASE`` values:
   selects the port automatically if exactly one serial port is detected.
 * ``--timeout SECONDS``: per-operation timeout, i.e. how long EASNFW-CLI waits
   for a response, prompt or event from EASNFW-SENSOR or EASNFW-SENSOR-SHELL;
-  defaults to 30 seconds.
+  defaults to 30 seconds for EASNFW-SENSOR cases and 120 seconds for
+  EASNFW-CLOUD cases.
 * ``--device-id ID``: debug probe serial number for EASNFW-SENSOR. Required
   when flashing; verify that it and ``--port`` identify the same EASNFW-SENSOR
   board.
-* ``--common-prep``: build and flash the common EASNFW-SENSOR verification
+* ``--cloud-device-id ID``: debug probe serial number for EASNFW-CLOUD.
+  Required for EASNFW-CLOUD preparation or post-execution; verify the board
+  identity before flashing.
+* ``--common-prep``: build and flash the selected firmware's common verification
   image before the case. This is not run by default. Only applies to the first
-  test case run if ``CASE`` is ``all``.
+  test case run if ``CASE`` is ``all`` or ``all-cloud``.
 * ``--skip-case-prep``: skip the case-specific preparation stage.
-* ``--skip-post``: skip the post-execution, which currently checks
-  EASNFW-SENSOR's version and restores it if needed.
+* ``--skip-post``: skip the selected firmware's post-execution version check
+  and restoration.
 
 The common preparation stage retains its sysbuild output in
-``tools/easnfwcli/build/sensor/``. This build must already exist or be created
+``tools/easnfwcli/build/sensor/`` or ``tools/easnfwcli/build/cloud/``. The
+selected build must already exist or be created
 using ``--common-prep`` for post-execution and for automatic candidate-image
 generation. Each case normally runs its own preparation stage before execution.
 Case-specific preparation is described in the test cases themselves, e.g.
 :ref:`easnfw_common_req_001_tc_001_tb_prep`. Afterwards, even if execution fails,
-the common post-execution stage checks the running EASNFW-SENSOR version and
+the common post-execution stage checks the selected firmware's running version and
 warns if its ``EXTRAVERSION`` is not ``official``. It skips restoration if the
 version matches the retained build; otherwise, it flashes the retained build
 and verifies the restored version. A failed version check does not prevent an
 attempt to restore. This relies on versions uniquely identifying builds;
-matching versions alone do not prove that the images are identical. Preparation
-and post-execution currently support EASNFW-SENSOR only; flashing modifies the
-board's firmware.
+matching versions alone do not prove that the images are identical. Flashing
+modifies the selected board's firmware. EASNFW-CLOUD cases also require a
+working IFL connection and an EASNFW-SENSOR verification image. EASNFW-CLOUD
+execution and restoration have not yet been verified on hardware.
 
 ``CASE-SPECIFIC-OPTIONS``:
 
 .. note::
 
-   ``CASE-SPECIFIC-OPTIONS`` cannot be used if ``CASE`` is ``all``.
+   ``CASE-SPECIFIC-OPTIONS`` cannot be used if ``CASE`` is ``all`` or
+   ``all-cloud``.
 
 * ``--image PATH``: use this candidate image instead
   of the case's default image. Case preparation checks that a supplied image
@@ -196,6 +205,7 @@ board's firmware.
    * ``easnfw-common-req-001-tc-002`` (:ref:`easnfw_common_req_001_tc_002`)
    * ``easnfw-common-req-001-tc-003`` (:ref:`easnfw_common_req_001_tc_003`)
    * ``easnfw-common-req-001-tc-004`` (:ref:`easnfw_common_req_001_tc_004`)
+   * ``easnfw-common-req-001-tc-005`` through ``easnfw-common-req-001-tc-008``
 
 * ``--candidate-version VERSION``: set the expected application version in the
   candidate image. Supported on test cases:
@@ -204,6 +214,7 @@ board's firmware.
    * ``easnfw-common-req-001-tc-002`` (:ref:`easnfw_common_req_001_tc_002`)
    * ``easnfw-common-req-001-tc-003`` (:ref:`easnfw_common_req_001_tc_003`)
    * ``easnfw-common-req-001-tc-004`` (:ref:`easnfw_common_req_001_tc_004`)
+   * ``easnfw-common-req-001-tc-005`` through ``easnfw-common-req-001-tc-008``
 
   The default is ``1.2.3-mcubootreq001``; this override is only needed when
   using a custom image whose version differs from that value. It validates the
@@ -211,6 +222,49 @@ board's firmware.
 
 The CLI returns a nonzero exit status on a preparation, test, communication,
 or post-execution failure.
+
+.. _cloud_candidate_images:
+
+EASNFW-CLOUD Candidate Images
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+EASNFW-CLI normally builds these candidates automatically. For the default
+nRF Connect SDK v3.4.2 signing key and the current nRF9151 DK partition layout,
+the following alternative Linux commands build their candidate images without
+modifying the application source or existing images. Run them from the repository root in
+the toolchain environment described above. First check that the retained
+EASNFW-CLOUD verification build uses the same signing key and partition layout;
+do not use these images with a different baseline.
+
+::
+
+   ROOT=$(mktemp -d)
+   mkdir -p "$ROOT/fw/easnfw-cloud"
+   tar -C fw/easnfw-cloud --exclude=app/build -cf - app |
+       tar -C "$ROOT/fw/easnfw-cloud" -xf -
+   cp -a fw/shared "$ROOT/fw/shared"
+   cp tools/easnfwcli/VERSION.mcubootreq001 "$ROOT/fw/easnfw-cloud/app/VERSION"
+   (cd "$ZEPHYR_BASE/.." && west build --sysbuild -b nrf9151dk/nrf9151/ns \
+       "$ROOT/fw/easnfw-cloud/app" -d "$ROOT/build" -- -DEXTRA_CONF_FILE=verif.conf)
+   IMGTOOL="$ZEPHYR_BASE/../bootloader/mcuboot/scripts/imgtool.py"
+   python "$IMGTOOL" sign --version 1.2.3+4 --slot-size 0x70000 \
+       --header-size 0x200 --pad-header --align 4 --rom-fixed 0x50000 \
+       "$ROOT/build/app/zephyr/tfm_merged.hex" "$ROOT/unsigned.bin"
+   python "$IMGTOOL" keygen -t ecdsa-p256 -k "$ROOT/wrong.pem"
+   python "$IMGTOOL" sign --version 1.2.3+4 --slot-size 0x70000 \
+       --header-size 0x200 --pad-header --align 4 --rom-fixed 0x50000 \
+       -k "$ROOT/wrong.pem" "$ROOT/build/app/zephyr/tfm_merged.hex" "$ROOT/wrong-key.bin"
+   cp "$ROOT/build/app/zephyr/zephyr.signed.bin" "$ROOT/valid.bin"
+   cp "$ROOT/valid.bin" "$ROOT/bad-magic.bin"
+   printf '\000' | dd of="$ROOT/bad-magic.bin" bs=1 count=1 conv=notrunc
+   echo "$ROOT"
+
+The images correspond respectively to
+:ref:`easnfw_common_req_001_tc_005`, :ref:`easnfw_common_req_001_tc_006`,
+:ref:`easnfw_common_req_001_tc_008`, and :ref:`easnfw_common_req_001_tc_007`.
+The input to imgtool is the combined TF-M and application image, not the
+application-only ``zephyr.bin``. These images have been checked with imgtool
+but the EASNFW-CLOUD test cases and restoration remain unverified on hardware.
 
 Run Output
 ^^^^^^^^^^
@@ -241,7 +295,7 @@ directory under ``tools/easnfwcli/runs/`` containing:
   ran. EASNFW-CLI prints their paths at the end of the run, including on
   failure.
 
-If ``CASE`` is ``all``, per-case output directories are placed inside a shared
+If ``CASE`` is ``all`` or ``all-cloud``, per-case output directories are placed inside a shared
 unique directory, and a ``result.json`` containing a summary of the results of
 all cases that ran is also created right under that unique directory. The
 summary includes number of passed tests, number of failed tests and a list of the
@@ -260,6 +314,61 @@ may leave the result file absent or incomplete. Uploads can produce large
 logs and console output, which may slow a run. Run output can contain firmware
 data, device identifiers, and other sensitive information; handle it
 accordingly. Run directories are ignored by Git.
+
+.. _verification_ifl_diagnostics:
+
+IFL Diagnostics
+---------------
+
+Verification images provide ``IFL_CMD_VERIFICATION`` for inspection and test
+actions. Production images do not handle it. The one-byte command payload
+selects error handling readiness (``1``), IFL and handshake status (``2``),
+peer information (``3``), or submission of an asynchronous firmware-information
+command (``4``), receive-buffer counters (``5``), or one of the UART event
+checks (``6`` through ``8``), a per-boot reset token (``9``), or a reset
+request (``10``). EASNFW-CLOUD verification images additionally provide upload
+status (``11``), fragment write (``12``) and test-upgrade (``13``) operations.
+The response starts with the operation byte.
+Readiness then
+contains one boolean byte; IFL status contains the initialization status,
+handshake status, request-made flag, transmission status, and acknowledgement
+timeout, acknowledged, accepted and response-timeout flags, each in one byte.
+
+The peer-information response contains a boolean validity byte. When valid,
+it is followed by the eight-byte receive order, four-byte reset cause, one-byte
+version length and the UTF-8 version. Multi-byte integers are little-endian.
+An unsupported operation is rejected. The asynchronous operation returns a
+one-byte :c:enum:`ifl_tx_request_status`; repeated requests may produce
+multiple firmware-information commands, which are safe to repeat.
+The receive-buffer response contains three four-byte little-endian counters:
+successful buffer handoffs, releases and handoffs reusing the latest released
+buffer.
+The UART event checks exercise a simulated ``UART_RX_STOPPED`` event (``6``),
+an actual receive disable and restart (``7``), or a simulated active
+``UART_TX_ABORTED`` event (``8``). A successful response contains the operation
+byte followed by ``1``. Repeated checks may report additional errors or
+interrupt reception again.
+The reset-token response contains 16 randomly generated bytes, stable until
+the firmware reboots. A reset request contains that token after the operation
+byte and returns the operation byte followed by ``1``. Requests carrying a
+token from an earlier boot are rejected. The receiver schedules the reset
+after successfully transmitting the response; a lost response leaves the
+outcome uncertain.
+
+Upload status returns the boot token, a 16-byte upload session, a four-byte
+little-endian next offset, a one-byte phase, and the last completed fragment's
+four-byte offset, one-byte length and 32-byte data field. Unused data bytes are
+zero. A fragment request contains the
+boot token, expected previous session, new or current session, four-byte
+little-endian offset and up to 32 fragment bytes. An upgrade request contains
+the boot token and current session. Accepted write and upgrade requests return
+the operation byte followed by ``1``; flash work occurs in a separate worker
+and its result is obtained through upload status. Phases are idle (``0``),
+busy (``1``), ready (``2``), failed (``3``) and upgrade pending (``4``).
+Repeated requests for the
+same queued or completed fragment do not repeat its flash operation. Stale boot
+or session identifiers are rejected. A reset invalidates the upload session,
+so an interrupted upload must be restarted from offset zero.
 
 EASNFW-SENSOR-SHELL Commands
 ============================
@@ -294,7 +403,82 @@ response. ``APP_VERSION_STRING`` is derived from the application-root
 Possible values for ``FW``:
 
 * ``sensor``: prints the version of EASNFW-SENSOR.
-* ``cloud``: prints the version of EASNFW-CLOUD.
+* ``cloud``: requests and prints the current version of EASNFW-CLOUD over IFL.
+
+``ifl_status``
+--------------
+
+``ifl_status FW`` reports ``FW``'s IFL initialization and peer handshake
+status, request status, and acknowledgement and response flags. The status
+values are the numeric values of their corresponding enumerations. ``FW``
+is ``sensor`` or ``cloud``.
+
+``ifl_peer``
+------------
+
+``ifl_peer FW`` reports whether ``FW``'s peer information snapshot is valid
+and, if so, its firmware version, reset-cause bitmask and receive order.
+``FW`` is ``sensor`` or ``cloud``. It reports the latest snapshot; it does not
+prove that the peer has not reset since sending that information.
+
+The ``cloud`` variants of ``ifl_status`` and ``ifl_peer`` require a working
+IFL connection and an EASNFW-CLOUD verification image built with
+``verif.conf``. They cannot diagnose an IFL initialization failure that
+prevents that connection.
+
+``ifl_async_info``
+------------------
+
+``ifl_async_info FW`` queues an asynchronous firmware-information command on
+``FW``, where ``FW`` is ``sensor`` or ``cloud``. A successful response means
+that the request was queued, not that it was delivered. The ``cloud`` option
+requires a working IFL connection and an EASNFW-CLOUD verification image.
+
+``ifl_uart_buffers``
+--------------------
+
+``ifl_uart_buffers FW`` reports ``given``, ``released`` and ``reused`` receive
+buffer counters for ``FW``, where ``FW`` is ``sensor`` or ``cloud``. Counters
+are reset on IFL initialization and wrap at 32 bits. The ``cloud`` option
+requires a working IFL connection and an EASNFW-CLOUD verification image.
+
+``ifl_uart_event``
+------------------
+
+``ifl_uart_event FW EVENT`` exercises a UART event path on ``FW``, where
+``FW`` is ``sensor`` or ``cloud``. ``EVENT`` is ``stopped``, ``disabled`` or
+``aborted``. The command succeeds only if the effects described in the
+corresponding requirement are observed by the verification check. The
+``stopped`` and ``aborted`` events are simulated; ``disabled`` stops and
+restarts the actual UART reception. The ``cloud`` option requires a working
+IFL connection and an EASNFW-CLOUD verification image.
+
+``error_handling_status``
+-------------------------
+
+Name
+^^^^
+
+``error_handling_status`` - check error handling initialization
+
+Synopsis
+^^^^^^^^
+
+``error_handling_status FW``
+
+Description
+^^^^^^^^^^^
+
+Checks the Error Handling Queue configuration and whether the Error Handling
+Thread is running. On success, the response contains ``ready`` in ``RSPDATA``.
+
+``FW``:
+
+* ``sensor``: EASNFW-SENSOR
+* ``cloud``: EASNFW-CLOUD
+
+The ``cloud`` option requires a working IFL connection and an EASNFW-CLOUD
+verification image built with ``verif.conf``.
 
 ``fw_img_data``
 ---------------
@@ -318,7 +502,7 @@ for firmware upgrades.
 ``FW``:
 
 * ``sensor``: EASNFW-SENSOR
-* ``cloud``: EASNFW-CLOUD (not implemented)
+* ``cloud``: EASNFW-CLOUD
 
 ``DATA``: up to 32 bytes encoded as hexadecimal. The length must be a multiple
 of four bytes; pad the final fragment with ``ff`` if needed.
@@ -329,6 +513,10 @@ secondary slot.
 The first fragment must have offset zero; it erases the secondary slot.
 Subsequent fragments must be contiguous and must not overlap the MCUboot
 trailer, which is supposed to be updated through Zephyr's mcuboot API.
+The ``cloud`` option requires a working IFL connection and an EASNFW-CLOUD
+verification image. If either firmware resets during an upload, restart it
+from offset zero. An error may mean that a flash operation completed but its
+status could not be retrieved.
 
 ``fw_upgrade``
 --------------
@@ -354,10 +542,12 @@ reset.
 ``FW``:
 
 * ``sensor``: EASNFW-SENSOR
-* ``cloud``: EASNFW-CLOUD (not implemented)
+* ``cloud``: EASNFW-CLOUD
 
 The upgrade is requested as a test upgrade; the application confirms the
 running image when it starts.
+The ``cloud`` option requires the current upload session and a working IFL
+connection to an EASNFW-CLOUD verification image.
 
 ``reset``
 ---------
@@ -380,13 +570,18 @@ Requests a ``FW``'s reset.
 ``FW``:
 
 * ``sensor``: EASNFW-SENSOR
-* ``cloud``: EASNFW-CLOUD (not implemented)
+* ``cloud``: EASNFW-CLOUD
 
 In case of a EASNFW-SENSOR reset, the response to this command needs to be sent
 before EASNFW-SENSOR-SHELL requests the reset. In such case, EASNFW-CLI needs
 to watch for a :ref:`sensor_log_evt_sensor_reset` event to know when the reset
 is complete and only when the shell prompt is printed *after* that event,
 EASNFW-CLI should issue a new command.
+
+For ``cloud``, the command requires a working IFL connection and an
+EASNFW-CLOUD verification image. It waits until a different reset token is
+observed after reboot. A failure can mean that the reset occurred but its
+response or the subsequent reconnection was lost.
 
 EASNFW-SENSOR Logged Events
 ===========================

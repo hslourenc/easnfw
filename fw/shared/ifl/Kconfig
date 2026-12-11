@@ -1,0 +1,90 @@
+menu "Inter-firmware link"
+
+config IFL_UART_BAUDRATE
+	int "IFL UART baud rate"
+	default 1000000
+	range 1200 1000000
+
+config IFL_UART_RX_BUF_SIZE
+	int "IFL UART receive buffer size"
+	default 256
+	range 16 4096
+
+config IFL_RX_CHUNK_QUEUE_SIZE
+	int "IFL UART receive chunk queue depth"
+	default 32
+	range 1 256
+	help
+	  Provisional depth; size for measured receive bursts and parser latency.
+
+config IFL_RX_FRAME_QUEUE_SIZE
+	int "IFL received frame queue depth"
+	default 4
+	range 1 32
+
+config IFL_TX_QUEUE_SIZE
+	int "IFL command transmission queue depth"
+	default 4
+	range 1 16
+
+config IFL_ACK_TIMEOUT
+	int "IFL command acknowledgement timeout in milliseconds"
+	default 100
+	range 1 60000
+
+config IFL_TX_ASYNC_MSGQ_PUT_TIMEOUT
+	int "IFL asynchronous queue timeout in milliseconds"
+	default 100
+	range 1 60000
+
+config IFL_TX_SYNC_MSGQ_PUT_TIMEOUT
+	int "IFL synchronous queue timeout in milliseconds"
+	default 100
+	range 1 60000
+
+config IFL_TX_SYNC_MUTEX_TIMEOUT
+	int "IFL synchronous request mutex timeout in milliseconds"
+	default 5000
+	range 1 60000
+
+config IFL_TX_MSG_HANDLE_START_TIMEOUT
+	int "IFL request start timeout in milliseconds"
+	default 5000
+	range 1 60000
+
+config IFL_TX_MSG_HANDLE_FINISH_TIMEOUT_MARGIN
+	int "IFL request finish timeout margin in milliseconds"
+	default 100
+	range 1 60000
+
+config IFL_CMD_FW_INFO_MAX_ATTEMPTS
+	int "IFL firmware-information command attempts"
+	default 5
+	range 1 255
+
+config IFL_CMD_FW_INFO_RESPONSE_TIMEOUT
+	int "IFL firmware-information response timeout in milliseconds"
+	default 500
+	range 1 60000
+
+config IFL_RX_INTERCHUNK_TIMEOUT
+	int "IFL receive interchunk timeout in milliseconds"
+	default 50
+	range 1 60000
+
+config IFL_UART_TX_MUTEX_TIMEOUT
+	int "IFL UART transmission mutex timeout in milliseconds"
+	default 100
+	range 1 60000
+
+config IFL_UART_TX_TIMEOUT
+	int "IFL UART transmission timeout in milliseconds"
+	default 1000
+	range 1 60000
+
+config IFL_UART_TX_ABORT_TIMEOUT
+	int "IFL UART abort confirmation timeout in milliseconds"
+	default 100
+	range 1 60000
+
+endmenu

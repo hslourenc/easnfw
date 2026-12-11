@@ -7,6 +7,16 @@ import common_prepare
 
 
 def run(read_version, device_id, report=None, log_dir=None):
+    return _run(read_version, device_id, common_prepare.baseline_version,
+                common_prepare.flash, "EASNFW-SENSOR", report, log_dir)
+
+
+def run_cloud(read_version, device_id, report=None, log_dir=None):
+    return _run(read_version, device_id, common_prepare.baseline_cloud_version,
+                common_prepare.flash_cloud, "EASNFW-CLOUD", report, log_dir)
+
+
+def _run(read_version, device_id, baseline_version, flash, component, report, log_dir):
     errors = []
     version = None
     if report is None:
@@ -14,33 +24,31 @@ def run(read_version, device_id, report=None, log_dir=None):
     try:
         version = read_version()
         report["version_before_restoration"] = version
-        print(f"Running EASNFW-SENSOR version: {version}")
+        print(f"Running {component} version: {version}")
         if version.partition("-")[2] != "official":
             print("WARNING: running image is likely a test image", file=sys.stderr)
     except (OSError, ValueError, RuntimeError, TimeoutError) as exc:
         errors.append(f"could not check running version: {exc}")
 
-    # TODO: check and restore CLOUD as well when its verification support exists.
     try:
-        expected = common_prepare.baseline_version()
+        expected = baseline_version()
         report["baseline_version"] = expected
         if version is not None:
             report["restoration_needed"] = version != expected
             if version == expected:
                 report["restoration"] = "skipped"
-                print("EASNFW-SENSOR version matches the retained build; skipping restoration.")
+                print(f"{component} version matches the retained build; skipping restoration.")
                 return
-        print("Restoring the retained EASNFW-SENSOR verification image.")
+        print(f"Restoring the retained {component} verification image.")
         report["restoration"] = "attempted"
-        common_prepare.flash(device_id,
-                             log_path=log_dir / "restoration-flash.log" if log_dir else None)
+        flash(device_id, log_path=log_dir / "restoration-flash.log" if log_dir else None)
         report["restoration"] = "flashed"
         actual = read_version()
         report["version_after_restoration"] = actual
         if actual != expected:
             raise RuntimeError(f"expected restored version {expected}, got {actual}")
         report["restoration"] = "verified"
-        print(f"Restored EASNFW-SENSOR version: {actual}")
+        print(f"Restored {component} version: {actual}")
     except (OSError, ValueError, RuntimeError, TimeoutError,
             subprocess.CalledProcessError) as exc:
         errors.append(f"could not restore verification image: {exc}")

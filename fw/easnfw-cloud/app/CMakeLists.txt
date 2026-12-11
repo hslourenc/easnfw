@@ -1,0 +1,29 @@
+cmake_minimum_required(VERSION 3.20.0)
+
+find_package(Zephyr)
+project(EASNFW_CLOUD)
+
+target_include_directories(app PRIVATE ../../shared)
+
+target_sources(app PRIVATE
+	src/main.c
+	../../shared/error_handling/error_handling.c
+	../../shared/error_handling/thread_error_handling.c
+	../../shared/initialization/initialization.c
+	../../shared/fw_upgrade/fw_upgrade.c
+	../../shared/ifl/ifl.c
+	../../shared/ifl/ifl_uart.c
+	../../shared/ifl/ifl_parser.c
+	../../shared/ifl/thread_ifl_parser.c
+	../../shared/ifl/thread_ifl_command_rx.c
+	../../shared/ifl/thread_ifl_command_tx.c
+)
+
+target_sources_ifdef(CONFIG_EASNFW_IMG_TYPE_VERIF app PRIVATE
+	../../shared/verification/verification.c
+)
+
+target_sources_ifdef(CONFIG_EASNFW_VERIF_UPLOAD_RECEIVER app PRIVATE
+	../../shared/verification/upload.c
+	../../shared/verification/thread_upload.c
+)

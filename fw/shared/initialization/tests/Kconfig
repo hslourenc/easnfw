@@ -1,0 +1,18 @@
+mainmenu "Shared firmware tests"
+
+config IFL_TEST_UART_DRIVER
+	bool
+	default y
+	select SERIAL_SUPPORT_ASYNC
+
+config EASNFW_IMG_TYPE_VERIF
+	bool
+	default y
+
+config EASNFW_VERIF_UPLOAD_RECEIVER
+	bool
+	default y
+
+rsource "../../ifl/Kconfig"
+
+source "Kconfig.zephyr"

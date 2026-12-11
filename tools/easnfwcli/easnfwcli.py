@@ -1,4 +1,4 @@
-"""Run EASNFW-SENSOR MCUboot verification cases over the serial shell."""
+"""Run MCUboot verification cases over EASNFW-SENSOR-SHELL."""
 
 from __future__ import annotations
 
@@ -20,8 +20,11 @@ from serial.tools import list_ports
 
 import common_post
 import common_prepare
+import candidate
 
 CASES = tuple(f"easnfw-common-req-001-tc-{i:03d}" for i in range(1, 5))
+CLOUD_CASES = tuple(f"easnfw-common-req-001-tc-{i:03d}" for i in range(5, 9))
+CLOUD_KINDS = ("unsigned", "wrong-key", "bad-magic", "valid")
 CANDIDATE_VERSION = "1.2.3-mcubootreq001"
 PROMPT = b"uart:~$ "
 RESET_EVENT = b"EASNFW-CLI:EVT:BEGIN EVTNAME=EASNFW-SENSOR_Reset EASNFW-CLI:EVT:END"
@@ -85,19 +88,19 @@ class Shell:
         self._wait(re.compile(re.escape(RESET_EVENT)), "sensor reset event")
         self.sync()
 
-    def version(self) -> str:
-        version = self.command("print_fw_ver sensor")
+    def version(self, target: str = "sensor") -> str:
+        version = self.command(f"print_fw_ver {target}")
         if not version:
-            raise RuntimeError("sensor version response is empty")
+            raise RuntimeError(f"{target} version response is empty")
         return version
 
-    def upload(self, image: bytes) -> None:
+    def upload(self, image: bytes, target: str = "sensor") -> None:
         progress = 0
         for offset in range(0, len(image), 32):
             chunk = image[offset:offset + 32]
             sent = offset + len(chunk)
             chunk += b"\xff" * (-len(chunk) % 4)
-            self.command(f"fw_img_data sensor {chunk.hex()} {offset}")
+            self.command(f"fw_img_data {target} {chunk.hex()} {offset}")
             completed = sent * 10 // len(image)
             if completed > progress:
                 progress = completed
@@ -120,18 +123,28 @@ def run_case(shell: Shell, case: str, image: bytes, candidate_version: str) -> N
         raise ValueError("candidate image does not contain the expected version string")
     print("Resetting EASNFW-SENSOR before the test case.", flush=True)
     shell.reset()
-    before = shell.version()
-    print(f"Initial EASNFW-SENSOR version: {before}", flush=True)
+    cloud = case in CLOUD_CASES
+    target = "cloud" if cloud else "sensor"
+    component = f"EASNFW-{target.upper()}"
+    before = shell.version("cloud") if cloud else shell.version()
+    print(f"Initial {component} version: {before}", flush=True)
     if before == candidate_version:
         raise RuntimeError("running and candidate image versions must differ")
     print(f"Uploading {len(image)} image bytes.", flush=True)
-    shell.upload(image)
-    print("Requesting a test upgrade and resetting EASNFW-SENSOR.", flush=True)
-    shell.command("fw_upgrade sensor")
-    shell.reset()
-    after = shell.version()
-    expected = candidate_version if case.endswith("004") else before
-    print(f"EASNFW-SENSOR version after upgrade: {after}; expected: {expected}",
+    if cloud:
+        shell.upload(image, "cloud")
+    else:
+        shell.upload(image)
+    print(f"Requesting a test upgrade and resetting {component}.", flush=True)
+    shell.command(f"fw_upgrade {target}")
+    if cloud:
+        shell.command("reset cloud")
+        after = shell.version("cloud")
+    else:
+        shell.reset()
+        after = shell.version()
+    expected = candidate_version if case in (CASES[3], CLOUD_CASES[3]) else before
+    print(f"{component} version after upgrade: {after}; expected: {expected}",
           flush=True)
     if after != expected:
         raise RuntimeError(f"expected version {expected}, got {after}")
@@ -139,6 +152,8 @@ def run_case(shell: Shell, case: str, image: bytes, candidate_version: str) -> N
 
 def run_single(args, command, parent=None):
     image_path = args.image or Path(__file__).parent / "build/candidates" / f"{args.case}.bin"
+    cloud = args.case in CLOUD_CASES
+    device_id = args.cloud_device_id if cloud else args.device_id
     report = {
         "command": shlex.join(command),
         "case": args.case,
@@ -174,26 +189,39 @@ def run_single(args, command, parent=None):
     try:
         if args.timeout <= 0:
             raise ValueError("timeout must be positive")
-        if (args.common_prep or not args.skip_post) and not args.device_id:
-            raise ValueError("--device-id is required for common preparation or post-execution")
+        if (args.common_prep or not args.skip_post) and not device_id:
+            option = "--cloud-device-id" if cloud else "--device-id"
+            raise ValueError(f"{option} is required for common preparation or post-execution")
+        if cloud and args.device_id and args.device_id == args.cloud_device_id:
+            raise ValueError("EASNFW-SENSOR and EASNFW-CLOUD device IDs must differ")
         port_name = select_port(args.port)
         print(f"Using EASNFW-SENSOR-SHELL serial port {port_name}.", flush=True)
         if args.common_prep:
             report["common_preparation"] = "failed"
             print("Running common preparation.", flush=True)
-            common_prepare.prepare(args.device_id, log_dir=run_dir)
+            prepare_common = common_prepare.prepare_cloud if cloud else common_prepare.prepare
+            prepare_common(device_id, log_dir=run_dir)
             report["common_preparation"] = "passed"
             print("Common preparation completed.", flush=True)
         else:
             print("Skipping common preparation.", flush=True)
         if not args.skip_post:
-            common_prepare.baseline_version()
+            if cloud:
+                common_prepare.baseline_cloud_version()
+            else:
+                common_prepare.baseline_version()
         if not args.skip_case_prep:
             report["case_preparation"] = "failed"
             print(f"Running case-specific preparation: {args.case}.", flush=True)
-            module = importlib.import_module(args.case.replace("-", "_"))
-            module.prepare(image_path, args.candidate_version, args.image is not None,
-                           log_dir=run_dir)
+            if cloud:
+                kind = CLOUD_KINDS[CLOUD_CASES.index(args.case)]
+                candidate.prepare(kind, image_path, args.candidate_version,
+                                  args.image is not None, log_dir=run_dir,
+                                  component="cloud")
+            else:
+                module = importlib.import_module(args.case.replace("-", "_"))
+                module.prepare(image_path, args.candidate_version, args.image is not None,
+                               log_dir=run_dir)
             report["case_preparation"] = "passed"
             print("Case-specific preparation completed.", flush=True)
         else:
@@ -203,7 +231,7 @@ def run_single(args, command, parent=None):
             with serial.Serial(port_name, 115200, timeout=0.1) as port:
                 shell = Shell(port, args.timeout, transcript)
                 shell.sync()
-                return shell.version()
+                return shell.version("cloud") if cloud else shell.version()
 
         case_error = None
         try:
@@ -229,7 +257,8 @@ def run_single(args, command, parent=None):
                 report["post_execution"] = "failed"
                 print("Running post-execution.", flush=True)
                 try:
-                    common_post.run(read_version, args.device_id, report, log_dir=run_dir)
+                    post = common_post.run_cloud if cloud else common_post.run
+                    post(read_version, device_id, report, log_dir=run_dir)
                     report["post_execution"] = "passed"
                     print("Post-execution completed.", flush=True)
                 except (OSError, ValueError, RuntimeError, TimeoutError,
@@ -282,6 +311,7 @@ def run_single(args, command, parent=None):
 
 
 def run_all(args, command):
+    cases = CLOUD_CASES if args.case == "all-cloud" else CASES
     try:
         RUNS.mkdir(parents=True, exist_ok=True)
         timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -295,11 +325,11 @@ def run_all(args, command):
         "passed": 0,
         "failed": 0,
         "failed_cases": [],
-        "not_run": len(CASES),
+        "not_run": len(cases),
     }
     result = 0
     try:
-        for index, case in enumerate(CASES):
+        for index, case in enumerate(cases):
             case_args = copy.copy(args)
             case_args.case = case
             case_args.common_prep = args.common_prep and index == 0
@@ -339,12 +369,14 @@ def run_all(args, command):
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("case", choices=(*CASES, "all"), type=str.lower)
+    parser.add_argument("case", choices=(*CASES, *CLOUD_CASES, "all", "all-cloud"),
+                        type=str.lower)
     parser.add_argument("--port", help="sensor shell serial port")
     parser.add_argument("--image", type=Path, help="candidate image binary")
     parser.add_argument("--candidate-version")
-    parser.add_argument("--timeout", type=float, default=30)
+    parser.add_argument("--timeout", type=float)
     parser.add_argument("--device-id", help="SENSOR debug probe serial number for flashing")
+    parser.add_argument("--cloud-device-id", help="EASNFW-CLOUD debug probe serial number for flashing")
     parser.add_argument("--common-prep", action="store_true",
                         help="build and flash the common verification image")
     parser.add_argument("--skip-case-prep", action="store_true",
@@ -352,12 +384,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--skip-post", action="store_true",
                         help="skip the post-case version check and restoration")
     args = parser.parse_args(argv)
-    if args.case == "all" and (args.image is not None or args.candidate_version is not None):
-        parser.error("--image and --candidate-version cannot be used with all")
+    if args.case in ("all", "all-cloud") and (args.image is not None or
+                                               args.candidate_version is not None):
+        parser.error("--image and --candidate-version cannot be used with all or all-cloud")
     if args.candidate_version is None:
         args.candidate_version = CANDIDATE_VERSION
+    if args.timeout is None:
+        args.timeout = 120 if args.case in (*CLOUD_CASES, "all-cloud") else 30
     command = sys.argv if argv is None else ["easnfwcli", *argv]
-    if args.case == "all":
+    if args.case in ("all", "all-cloud"):
         return run_all(args, command)
     return run_single(args, command)[0]
 

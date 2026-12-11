@@ -288,10 +288,9 @@ mass storage and retained until the cloud platform confirms durable storage.
 UART Transfer Frame
 -------------------
 
-A versioned and checksummed fragment used to transfer a complete ecoacoustic
-record or another message between EASNFW-SENSOR and EASNFW-CLOUD. A record may
-span multiple frames. Frames carry, at minimum, a message type, record
-identifier, fragment index and count, payload length, and integrity check.
+A checksummed, COBS-delimited frame carrying a command, acknowledgement or
+response between EASNFW-SENSOR and EASNFW-CLOUD. A large ecoacoustic record may
+span multiple frames. See :ref:`ifl_wire_format` for the frame format.
 
 Cloud Payload
 -------------

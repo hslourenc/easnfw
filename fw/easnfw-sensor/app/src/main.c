@@ -1,8 +1,4 @@
-#include "fw_upgrade.h"
-
-#include <zephyr/logging/log.h>
-
-LOG_MODULE_REGISTER(easnfw_sensor, LOG_LEVEL_INF);
+#include "initialization/initialization.h"
 
 /**
  * @brief Report the reset event and confirm the running image.
@@ -11,13 +7,5 @@ LOG_MODULE_REGISTER(easnfw_sensor, LOG_LEVEL_INF);
  */
 int main(void)
 {
-	int err;
-
-	LOG_INF("EASNFW-CLI:EVT:BEGIN EVTNAME=EASNFW-SENSOR_Reset EASNFW-CLI:EVT:END");
-	err = fw_upgrade_confirm();
-	if (err != 0) {
-		LOG_ERR("Failed to confirm running image: %d", err);
-		return err;
-	}
-	return 0;
+	return init_run(INIT_COMPONENT_SENSOR);
 }

@@ -26,6 +26,8 @@
 
 ## Documentation
 
+- Report every new item added to the open items chapter to the user.
+- Remove an open item completely from the chapter once it has been handled.
 - Use the full names EASNFW-SENSOR, EASNFW-CLOUD, EASNFW-CLI, and
   EASNFW-SENSOR-SHELL rather than SENSOR, CLOUD, CLI, or SHELL when referring
   to those components.
@@ -59,6 +61,9 @@
 
 ## Design considerations
 
+- Consider simpler solutions before adding complexity. Prefer a more complex
+  solution when simplification would create more problems or open items; use
+  judgment for each case.
 - The inter-firmware communication runs at a high baud rate (1 Mbaud) and
   receives large chunks of data. Consider this in design decisions affecting
   the communication between the firmwares, for example by keeping the UART
