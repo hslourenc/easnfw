@@ -17,9 +17,12 @@ LOG_MODULE_REGISTER(easnfw_verification, LOG_LEVEL_INF);
 /** Header size of a valid peer-information verification response. */
 #define PEER_INFO_HEADER_SIZE 15U
 K_MUTEX_DEFINE(verification_reset_mutex);
+K_MUTEX_DEFINE(verification_fault_mutex);
 static uint8_t reset_token[VERIFICATION_RESET_TOKEN_SIZE];
 static bool reset_token_valid;
 static bool reset_pending;
+static struct ifl_tx_result fault_result;
+static uint8_t fault_payload[IFL_FW_INFO_MAX_SIZE];
 
 static void reset_work_handler(struct k_work *work)
 {
@@ -185,12 +188,76 @@ int verification_send_fw_info_async(enum ifl_tx_request_status *status)
 	return 0;
 }
 
+/** @brief Transmit firmware information while injecting the selected reply loss. */
+static enum ifl_status verify_dropped_reply(uint8_t operation, uint8_t *response,
+					   size_t capacity, size_t *response_len)
+{
+	struct init_fw_info local;
+	struct ifl_fw_info info;
+	struct ifl_tx_params params;
+	enum ifl_tx_request_status status;
+	size_t len;
+	int err;
+
+	if (capacity < 7) {
+		return IFL_STAT__INTERNAL_ERR;
+	}
+	if (k_mutex_lock(&verification_fault_mutex, K_NO_WAIT) != 0) {
+		return IFL_STAT__BUSY;
+	}
+	err = init_get_fw_info(&local);
+	if (err != 0) {
+		goto failed;
+	}
+	info = (struct ifl_fw_info) {
+		.version = (const uint8_t *)local.version,
+		.version_len = strlen(local.version),
+		.reset_cause = local.reset_cause,
+	};
+	err = ifl_fw_info_encode(&info, fault_payload, sizeof(fault_payload), &len);
+	if (err != 0) {
+		goto failed;
+	}
+	params = (struct ifl_tx_params) {
+		.command = IFL_CMD_FW_INFO,
+		.payload = fault_payload,
+		.payload_len = len,
+		.max_attempts = CONFIG_IFL_CMD_FW_INFO_MAX_ATTEMPTS,
+		.wait_for_response = true,
+		.response_timeout_ms = CONFIG_IFL_CMD_FW_INFO_RESPONSE_TIMEOUT,
+		.verification_drop_type = (operation == VERIFICATION_DROP_ACK_ONCE ||
+					   operation == VERIFICATION_DROP_ACK_ALL) ?
+					  IFL_FRAME_ACK : IFL_FRAME_RESPONSE,
+		.verification_drop_limit = (operation == VERIFICATION_DROP_ACK_ONCE ||
+					    operation == VERIFICATION_DROP_RESPONSE_ONCE) ?
+					   1 : CONFIG_IFL_CMD_FW_INFO_MAX_ATTEMPTS,
+	};
+	status = ifl_transmit_sync(&params, &fault_result);
+	if (status != IFL_TX_REQ_STATUS_SUCCESS) {
+		goto failed;
+	}
+	response[1] = fault_result.verification_attempts;
+	response[2] = fault_result.verification_dropped;
+	response[3] = fault_result.ack_timed_out;
+	response[4] = fault_result.cmd_acked;
+	response[5] = fault_result.cmd_accepted;
+	response[6] = fault_result.response_timed_out;
+	*response_len = 7;
+	k_mutex_unlock(&verification_fault_mutex);
+	return IFL_STAT__OK;
+
+failed:
+	k_mutex_unlock(&verification_fault_mutex);
+	return IFL_STAT__INTERNAL_ERR;
+}
+
 enum ifl_status verification_handle(uint8_t operation, uint8_t *response,
 				    size_t capacity, size_t *response_len)
 {
 	struct init_peer_handshake handshake;
 	struct init_peer_info peer_info;
 	struct ifl_uart_buffer_stats buffers;
+	struct ifl_uart_drop_status drop_status;
 	enum ifl_uart_verification_event uart_event;
 	enum ifl_tx_request_status tx_status;
 
@@ -203,6 +270,30 @@ enum ifl_status verification_handle(uint8_t operation, uint8_t *response,
 	}
 	response[0] = operation;
 	switch (operation) {
+	case VERIFICATION_RX_DROP_ARM:
+		if (ifl_uart_verify_drop_next() != 0) {
+			return IFL_STAT__BUSY;
+		}
+		response[1] = 1;
+		*response_len = 2;
+		return IFL_STAT__OK;
+	case VERIFICATION_RX_DROP_STATUS:
+		if (capacity < 11) {
+			return IFL_STAT__INTERNAL_ERR;
+		}
+		ifl_uart_verify_drop_status(&drop_status);
+		response[1] = drop_status.armed;
+		response[2] = drop_status.dropped;
+		for (size_t i = 0; i < 8; ++i) {
+			response[3 + i] = (uint8_t)(drop_status.loss_count >> (8 * i));
+		}
+		*response_len = 11;
+		return IFL_STAT__OK;
+	case VERIFICATION_DROP_ACK_ONCE:
+	case VERIFICATION_DROP_RESPONSE_ONCE:
+	case VERIFICATION_DROP_ACK_ALL:
+	case VERIFICATION_DROP_RESPONSE_ALL:
+		return verify_dropped_reply(operation, response, capacity, response_len);
 #ifdef CONFIG_EASNFW_VERIF_UPLOAD_RECEIVER
 	case VERIFICATION_UPLOAD_STATUS: {
 		struct verification_upload_status status;
@@ -323,6 +414,18 @@ bool verification_response_valid(uint8_t operation, const uint8_t *response, siz
 		return false;
 	}
 	switch (operation) {
+	case VERIFICATION_RX_DROP_ARM:
+		return len == 2 && response[1] == 1;
+	case VERIFICATION_RX_DROP_STATUS:
+		return len == 11 && response[1] <= 1 && response[2] <= 1 &&
+		       !(response[1] && response[2]);
+	case VERIFICATION_DROP_ACK_ONCE:
+	case VERIFICATION_DROP_RESPONSE_ONCE:
+	case VERIFICATION_DROP_ACK_ALL:
+	case VERIFICATION_DROP_RESPONSE_ALL:
+		return len == 7 && response[1] != 0 && response[2] <= response[1] &&
+		       response[3] <= 1 && response[4] <= 1 && response[5] <= 1 &&
+		       response[6] <= 1;
 	case VERIFICATION_UPLOAD_STATUS:
 		return len == VERIFICATION_UPLOAD_STATUS_SIZE &&
 		       response[1U + 2U * VERIFICATION_RESET_TOKEN_SIZE + 4U] <=

@@ -39,6 +39,8 @@ static uint8_t *last_released_buffer;
 static bool stopped_error_queued;
 static bool verify_restart_pending;
 static bool verify_restart_succeeded;
+static bool verify_drop_armed;
+static bool verify_drop_occurred;
 K_SEM_DEFINE(ifl_uart_verify_restart_sem, 0, 1);
 
 void ifl_uart_buffer_stats_get(struct ifl_uart_buffer_stats *stats)
@@ -46,6 +48,33 @@ void ifl_uart_buffer_stats_get(struct ifl_uart_buffer_stats *stats)
 	k_spinlock_key_t key = k_spin_lock(&state_lock);
 
 	*stats = rx_buffer_stats;
+	k_spin_unlock(&state_lock, key);
+}
+
+int ifl_uart_verify_drop_next(void)
+{
+	k_spinlock_key_t key = k_spin_lock(&state_lock);
+	int err = 0;
+
+	if (uart_dev == NULL || rx_cleanup || !rx_maybe_busy || verify_drop_armed) {
+		err = -EBUSY;
+	} else {
+		verify_drop_armed = true;
+		verify_drop_occurred = false;
+	}
+	k_spin_unlock(&state_lock, key);
+	return err;
+}
+
+void ifl_uart_verify_drop_status(struct ifl_uart_drop_status *status)
+{
+	k_spinlock_key_t key = k_spin_lock(&state_lock);
+
+	*status = (struct ifl_uart_drop_status) {
+		.armed = verify_drop_armed,
+		.dropped = verify_drop_occurred,
+		.loss_count = rx_loss_count,
+	};
 	k_spin_unlock(&state_lock, key);
 }
 #endif
@@ -77,6 +106,7 @@ static void uart_event(const struct device *dev, struct uart_event *event, void 
 	struct ifl_chunk_msgq_data chunk;
 	k_spinlock_key_t key;
 	bool stop_rx = false;
+	bool drop_chunk = false;
 	int err = -EIO;
 
 	ARG_UNUSED(user_data);
@@ -100,7 +130,14 @@ static void uart_event(const struct device *dev, struct uart_event *event, void 
 		chunk.time_ms = k_uptime_get();
 		chunk.loss_count = rx_loss_count;
 		memcpy(chunk.data, event->data.rx.buf + event->data.rx.offset, chunk.len);
-		if (k_msgq_put(&ifl_rx_chunk_queue, &chunk, K_NO_WAIT) != 0) {
+#ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
+		if (verify_drop_armed) {
+			verify_drop_armed = false;
+			verify_drop_occurred = true;
+			drop_chunk = true;
+		}
+#endif
+		if (drop_chunk || k_msgq_put(&ifl_rx_chunk_queue, &chunk, K_NO_WAIT) != 0) {
 			stop_rx = increment_loss();
 			report_error(ERR_IFL_RX_CHUNK_QUEUE_FULL);
 		}
@@ -207,6 +244,8 @@ int ifl_uart_init(const struct device *dev)
 #ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
 	memset(&rx_buffer_stats, 0, sizeof(rx_buffer_stats));
 	last_released_buffer = NULL;
+	verify_drop_armed = false;
+	verify_drop_occurred = false;
 #endif
 	tx_available = false;
 	checking_tx_stop = true;

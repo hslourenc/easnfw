@@ -16,6 +16,15 @@
 
 LOG_MODULE_REGISTER(easnfw_verif_shell, LOG_LEVEL_INF);
 
+/** Allow the peer's injected request to exhaust its configured TX timeouts. */
+#define VERIFICATION_FAULT_TIMEOUT_MS \
+	(CONFIG_IFL_TX_SYNC_MUTEX_TIMEOUT + CONFIG_IFL_TX_MSG_HANDLE_START_TIMEOUT + \
+	 CONFIG_IFL_CMD_FW_INFO_MAX_ATTEMPTS * \
+		(CONFIG_IFL_CMD_FW_INFO_RESPONSE_TIMEOUT + CONFIG_IFL_ACK_TIMEOUT + \
+		 CONFIG_IFL_UART_TX_MUTEX_TIMEOUT + CONFIG_IFL_UART_TX_TIMEOUT + \
+		 CONFIG_IFL_UART_TX_ABORT_TIMEOUT + CONFIG_IFL_TX_MSG_HANDLE_FINISH_TIMEOUT_MARGIN) + \
+	 1000)
+
 static struct ifl_tx_result shell_tx_result;
 static char peer_version[IFL_FW_VERSION_MAX_SIZE + 1];
 static struct init_peer_info shell_peer_info;
@@ -33,13 +42,16 @@ static bool cloud_upload_active;
  */
 static int cloud_verification_request(const uint8_t *request, size_t request_len)
 {
+	bool fault = request[0] >= VERIFICATION_DROP_ACK_ONCE &&
+		     request[0] <= VERIFICATION_DROP_RESPONSE_ALL;
 	const struct ifl_tx_params params = {
 		.command = IFL_CMD_VERIFICATION,
 		.payload = request,
 		.payload_len = request_len,
-		.max_attempts = CONFIG_IFL_CMD_FW_INFO_MAX_ATTEMPTS,
+		.max_attempts = fault ? 1 : CONFIG_IFL_CMD_FW_INFO_MAX_ATTEMPTS,
 		.wait_for_response = true,
 		.response_timeout_ms = CONFIG_IFL_CMD_FW_INFO_RESPONSE_TIMEOUT,
+		.verification_ack_timeout_ms = fault ? VERIFICATION_FAULT_TIMEOUT_MS : 0,
 	};
 
 	if (ifl_transmit_sync(&params, &shell_tx_result) != IFL_TX_REQ_STATUS_SUCCESS ||
@@ -400,6 +412,96 @@ static int ifl_uart_event(const struct shell *shell, size_t argc, char **argv)
 	return respond(shell, "ifl_uart_event", err, NULL);
 }
 
+/** @brief Exercise a dropped acknowledgement or response on the selected firmware. */
+static int ifl_fault(const struct shell *shell, size_t argc, char **argv)
+{
+	uint8_t response[7];
+	const uint8_t *result = response;
+	size_t len;
+	uint8_t operation;
+	char data[96];
+	int err;
+
+	if (argc != 3 || (strcmp(argv[1], "sensor") != 0 &&
+			  strcmp(argv[1], "cloud") != 0)) {
+		return respond(shell, "ifl_fault", -EINVAL, NULL);
+	}
+	if (strcmp(argv[2], "ack-once") == 0) {
+		operation = VERIFICATION_DROP_ACK_ONCE;
+	} else if (strcmp(argv[2], "response-once") == 0) {
+		operation = VERIFICATION_DROP_RESPONSE_ONCE;
+	} else if (strcmp(argv[2], "ack-all") == 0) {
+		operation = VERIFICATION_DROP_ACK_ALL;
+	} else if (strcmp(argv[2], "response-all") == 0) {
+		operation = VERIFICATION_DROP_RESPONSE_ALL;
+	} else {
+		return respond(shell, "ifl_fault", -EINVAL, NULL);
+	}
+	if (strcmp(argv[1], "sensor") == 0) {
+		err = verification_handle(operation, response, sizeof(response), &len) ==
+		      IFL_STAT__OK ? 0 : -EIO;
+		if (err == 0 && !verification_response_valid(operation, response, len)) {
+			err = -EBADMSG;
+		}
+	} else {
+		err = cloud_verification(operation);
+		result = shell_tx_result.response;
+	}
+	if (err != 0) {
+		return respond(shell, "ifl_fault", err, NULL);
+	}
+	snprintk(data, sizeof(data), "attempts:%u,dropped:%u,ack_timeout:%u,"
+		 "acked:%u,accepted:%u,response_timeout:%u",
+		 result[1], result[2], result[3], result[4], result[5], result[6]);
+	return respond(shell, "ifl_fault", 0, data);
+}
+
+/** @brief Arm or inspect a simulated receive-chunk queue-full loss. */
+static int ifl_chunk_fault(const struct shell *shell, size_t argc, char **argv)
+{
+	uint8_t response[11];
+	const uint8_t *result = response;
+	size_t len;
+	uint8_t operation;
+	uint64_t loss_count = 0;
+	char data[64];
+	int err;
+
+	if (argc != 3 || (strcmp(argv[1], "sensor") != 0 &&
+			  strcmp(argv[1], "cloud") != 0)) {
+		return respond(shell, "ifl_chunk_fault", -EINVAL, NULL);
+	}
+	if (strcmp(argv[2], "arm") == 0) {
+		operation = VERIFICATION_RX_DROP_ARM;
+	} else if (strcmp(argv[2], "status") == 0) {
+		operation = VERIFICATION_RX_DROP_STATUS;
+	} else {
+		return respond(shell, "ifl_chunk_fault", -EINVAL, NULL);
+	}
+	if (strcmp(argv[1], "sensor") == 0) {
+		err = verification_handle(operation, response, sizeof(response), &len) ==
+		      IFL_STAT__OK ? 0 : -EIO;
+		if (err == 0 && !verification_response_valid(operation, response, len)) {
+			err = -EBADMSG;
+		}
+	} else {
+		err = cloud_verification(operation);
+		result = shell_tx_result.response;
+	}
+	if (err != 0) {
+		return respond(shell, "ifl_chunk_fault", err, NULL);
+	}
+	if (operation == VERIFICATION_RX_DROP_ARM) {
+		return respond(shell, "ifl_chunk_fault", 0, "armed:1");
+	}
+	for (size_t i = 0; i < 8; ++i) {
+		loss_count |= (uint64_t)result[3 + i] << (8 * i);
+	}
+	snprintk(data, sizeof(data), "armed:%u,dropped:%u,loss:%llu",
+		 result[1], result[2], (unsigned long long)loss_count);
+	return respond(shell, "ifl_chunk_fault", 0, data);
+}
+
 /** @brief Decode and write a firmware image fragment from a shell command. */
 static int fw_img_data(const struct shell *shell, size_t argc, char **argv)
 {
@@ -550,6 +652,8 @@ SHELL_CMD_REGISTER(error_handling_status, NULL, "Check error handling", error_ha
 SHELL_CMD_REGISTER(ifl_async_info, NULL, "Queue firmware information", ifl_async_info);
 SHELL_CMD_REGISTER(ifl_uart_buffers, NULL, "Print IFL receive buffer counters", ifl_uart_buffers);
 SHELL_CMD_REGISTER(ifl_uart_event, NULL, "Exercise IFL UART event", ifl_uart_event);
+SHELL_CMD_REGISTER(ifl_fault, NULL, "Exercise an IFL reply loss", ifl_fault);
+SHELL_CMD_REGISTER(ifl_chunk_fault, NULL, "Inject an IFL receive chunk loss", ifl_chunk_fault);
 SHELL_CMD_REGISTER(fw_img_data, NULL, "Write image data", fw_img_data);
 SHELL_CMD_REGISTER(fw_upgrade, NULL, "Request firmware upgrade", fw_upgrade);
 SHELL_CMD_REGISTER(reset, NULL, "Reset firmware", reset);

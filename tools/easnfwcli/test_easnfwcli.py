@@ -13,6 +13,7 @@ import candidate
 import common_post
 import common_prepare
 import easnfwcli
+import verification_cases
 
 
 class FakeShell:
@@ -114,6 +115,173 @@ class TestCases(unittest.TestCase):
                          [f"Upload progress: {percent}%." for percent in range(10, 101, 10)])
 
 
+class TestVerificationCases(unittest.TestCase):
+    def test_all_documented_diagnostic_cases_execute(self):
+        class SimulatedShell:
+            timeout = 1
+
+            def __init__(self):
+                self.order = {"sensor": 1, "cloud": 1}
+                self.traffic = 1
+
+            def reset(self):
+                self.order["sensor"] += 1
+                self.order["cloud"] += 1
+
+            def version(self, target):
+                if target != "cloud":
+                    raise AssertionError(target)
+                self.order["sensor"] += 1
+                self.order["cloud"] += 1
+                self.traffic += 1
+                return "cloud-version"
+
+            def command(self, command):
+                parts = command.split()
+                if parts[0] == "ifl_peer":
+                    target = parts[1]
+                    version = "cloud-version" if target == "sensor" else "sensor-version"
+                    return f"valid:1,version:{version},reset_cause:0x1,order:{self.order[target]}"
+                if parts[0] == "ifl_status":
+                    return ("init:1,handshake:1,request:1,tx:0,ack_timeout:0,"
+                            "acked:1,accepted:1,response_timeout:0")
+                if parts[0] == "ifl_async_info":
+                    receiver = "cloud" if parts[1] == "sensor" else "sensor"
+                    self.order[receiver] += 1
+                elif parts[0] == "reset":
+                    self.order["sensor"] += 1
+                elif parts[0] == "ifl_uart_buffers":
+                    return f"given:{self.traffic},released:{self.traffic},reused:{self.traffic}"
+                elif parts[0] == "error_handling_status":
+                    return "ready"
+                elif parts[0] != "ifl_uart_event":
+                    raise AssertionError(command)
+                return None
+
+        for case in verification_cases.CASES:
+            with self.subTest(case=case):
+                shell = SimulatedShell()
+                with patch("verification_cases.pin_reset",
+                           side_effect=lambda _: shell.order.__setitem__(
+                               "sensor", shell.order["sensor"] + 1)):
+                    verification_cases.run(shell, case, "sensor-version", "cloud-version", "probe")
+
+    def test_async_case_checks_updated_peer_and_version(self):
+        shell = MagicMock(timeout=1)
+        shell.version.return_value = "0.1.0-official"
+        shell.command.side_effect = [
+            "valid:1,version:0.1.0-official,reset_cause:0x1,order:4",
+            None,
+            "valid:1,version:0.1.0-official,reset_cause:0x1,order:5",
+        ]
+        verification_cases.run(shell, "easnfw-common-req-003-tc-001",
+                               "0.1.0-official", "0.1.0-official")
+        self.assertEqual(shell.command.call_args_list, [
+            unittest.mock.call("ifl_peer cloud"),
+            unittest.mock.call("ifl_async_info sensor"),
+            unittest.mock.call("ifl_peer cloud"),
+        ])
+
+    def test_buffer_case_rejects_unchanged_counter(self):
+        shell = MagicMock(timeout=1)
+        shell.version.return_value = "0.1.0-official"
+        shell.command.side_effect = [
+            "given:1,released:1,reused:1",
+            "given:2,released:2,reused:1",
+        ]
+        with self.assertRaisesRegex(RuntimeError, "reused did not change"):
+            verification_cases.run(shell, "easnfw-common-req-008-tc-001",
+                                   "0.1.0-official", "0.1.0-official")
+        self.assertEqual(shell.version.call_count, 32)
+
+    def test_handshake_case_checks_all_expected_fields(self):
+        shell = MagicMock(timeout=1)
+        shell.command.return_value = (
+            "init:1,handshake:2,request:1,tx:0,ack_timeout:1,"
+            "acked:0,accepted:0,response_timeout:1"
+        )
+        with self.assertRaisesRegex(RuntimeError, "handshake: expected 1"):
+            verification_cases.run(shell, "easnfw-common-req-013-tc-001",
+                                   "0.1.0-official", "0.1.0-official")
+
+    def test_pin_reset_checks_reported_reset_cause(self):
+        shell = MagicMock(timeout=1)
+        shell.version.return_value = "0.1.0-official"
+        shell.command.side_effect = [
+            "valid:1,version:0.1.0-official,reset_cause:0x2,order:4",
+            "valid:1,version:0.1.0-official,reset_cause:0x2,order:5",
+        ]
+        with patch("verification_cases.pin_reset") as reset:
+            with self.assertRaisesRegex(RuntimeError, "does not include pin reset"):
+                verification_cases.run(shell, "easnfw-common-req-014-tc-001",
+                                       "0.1.0-official", "0.1.0-official", "probe")
+        reset.assert_called_once_with("probe")
+
+    def test_invalid_diagnostic_response_is_rejected(self):
+        for value in ("", "valid", "valid:1,valid:0", ":1"):
+            with self.subTest(value=value), self.assertRaises(RuntimeError):
+                verification_cases.fields(value)
+
+    def test_fault_checks_require_retry_and_reported_loss(self):
+        shell = MagicMock(timeout=1)
+        shell.command.return_value = (
+            "attempts:1,dropped:1,ack_timeout:0,acked:1,accepted:1,response_timeout:0"
+        )
+        with self.assertRaisesRegex(RuntimeError, "did not retry"):
+            verification_cases.run_fault_checks(shell, "0.1.0-official")
+
+    def test_fault_checks_verify_both_firmwares(self):
+        shell = MagicMock(timeout=1)
+        shell.version.return_value = "0.1.0-official"
+
+        def command(value):
+            if value.endswith("-once"):
+                return ("attempts:2,dropped:1,ack_timeout:0,acked:1,"
+                        "accepted:1,response_timeout:0")
+            if value.endswith("ack-all"):
+                return ("attempts:5,dropped:5,ack_timeout:1,acked:0,"
+                        "accepted:0,response_timeout:1")
+            if value.endswith("response-all"):
+                return ("attempts:5,dropped:5,ack_timeout:0,acked:1,"
+                        "accepted:1,response_timeout:1")
+            if value.endswith("arm"):
+                return "armed:1"
+            command.status_calls += 1
+            return ("armed:0,dropped:0,loss:3" if command.status_calls % 2 else
+                    "armed:0,dropped:1,loss:4")
+
+        command.status_calls = 0
+        shell.command.side_effect = command
+        verification_cases.run_fault_checks(shell, "0.1.0-official")
+        self.assertIn(unittest.mock.call("ifl_fault sensor ack-once"),
+                      shell.command.call_args_list)
+        self.assertIn(unittest.mock.call("ifl_chunk_fault cloud arm"),
+                      shell.command.call_args_list)
+
+    def test_case_resets_sensor_and_warns_after_failure(self):
+        with tempfile.TemporaryDirectory() as output, \
+             patch("easnfwcli.RUNS", Path(output)), \
+             patch("easnfwcli.select_port", return_value="/dev/test"), \
+             patch("easnfwcli.serial.Serial"), \
+             patch("easnfwcli.Shell") as shell_class, \
+             patch("easnfwcli.common_prepare.baseline_version",
+                   return_value="0.1.0-official"), \
+             patch("easnfwcli.common_prepare.baseline_cloud_version",
+                   return_value="0.1.0-official"), \
+             patch("verification_cases.run", side_effect=RuntimeError("test failed")), \
+             patch("sys.stderr", new_callable=io.StringIO) as stderr:
+            shell = shell_class.return_value
+            shell.version.return_value = "1.2.3-test"
+            self.assertEqual(easnfwcli.main([
+                "easnfw-common-req-009-tc-001", "--port", "/dev/test",
+            ]), 1)
+            shell.reset.assert_called_once_with()
+            self.assertIn("WARNING: running image is likely a test image", stderr.getvalue())
+            report = json.loads(next(Path(output).glob("*/result.json")).read_text())
+            self.assertEqual(report["result"], "failed")
+            self.assertEqual(report["post_execution"], "passed")
+
+
 class TestProtocol(unittest.TestCase):
     def test_logs_commands_responses_and_split_events_without_console_output(self):
         class Port:
@@ -163,7 +331,7 @@ class TestProtocol(unittest.TestCase):
         port = Port()
         self.assertEqual(easnfwcli.Shell(port).command("print_fw_ver sensor"),
                          "0.1.0-official")
-        self.assertEqual(port.written, b"print_fw_ver sensor\n")
+        self.assertEqual(port.written, b"print_fw_ver sensor\r")
 
     def test_failed_response_is_not_success(self):
         class Port:

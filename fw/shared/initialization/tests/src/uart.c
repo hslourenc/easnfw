@@ -302,6 +302,41 @@ ZTEST(ifl_uart, test_receive_loss_buffers_and_cleanup)
 	zassert_equal(mock.rx_starts, 3);
 	zassert_equal(verification_handle(VERIFICATION_UART_TX_ABORTED, response,
 					  sizeof(response), &response_len), IFL_STAT__OK);
+	{
+		struct ifl_uart_drop_status before, after;
+		uint8_t drop_response[11];
+		size_t drop_response_len;
+
+		ifl_uart_verify_drop_status(&before);
+		zassert_equal(verification_handle(VERIFICATION_RX_DROP_ARM, drop_response,
+						  sizeof(drop_response), &drop_response_len),
+			      IFL_STAT__OK);
+		zassert_true(verification_response_valid(VERIFICATION_RX_DROP_ARM, drop_response,
+							 drop_response_len));
+		zassert_equal(ifl_uart_verify_drop_next(), -EBUSY);
+		ifl_uart_verify_drop_status(&after);
+		zassert_true(after.armed);
+		zassert_false(after.dropped);
+		k_sem_reset(&error_reported);
+		emit(&event);
+		zassert_ok(k_sem_take(&error_reported, K_NO_WAIT));
+		zassert_equal(last_error, ERR_IFL_RX_CHUNK_QUEUE_FULL);
+		zassert_not_equal(k_msgq_get(&ifl_rx_chunk_queue, &chunk, K_NO_WAIT), 0);
+		ifl_uart_verify_drop_status(&after);
+		zassert_false(after.armed);
+		zassert_true(after.dropped);
+		zassert_equal(after.loss_count, before.loss_count + 1);
+		zassert_equal(verification_handle(VERIFICATION_RX_DROP_STATUS, drop_response,
+						  sizeof(drop_response), &drop_response_len),
+			      IFL_STAT__OK);
+		zassert_true(verification_response_valid(VERIFICATION_RX_DROP_STATUS,
+							 drop_response, drop_response_len));
+		zassert_equal(drop_response[1], 0);
+		zassert_equal(drop_response[2], 1);
+		emit(&event);
+		zassert_ok(k_msgq_get(&ifl_rx_chunk_queue, &chunk, K_NO_WAIT));
+		zassert_equal(chunk.loss_count, after.loss_count);
+	}
 	zassert_ok(ifl_uart_rx_cleanup(K_MSEC(10)));
 	zassert_equal(mock.rx_starts, 3);
 }

@@ -438,7 +438,24 @@ failed:
 
 static bool valid_tx_params(const struct ifl_tx_params *params)
 {
-	return params != NULL && params->max_attempts != 0 &&
+	if (params == NULL) {
+		return false;
+	}
+#ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
+	if (params->verification_ack_timeout_ms != 0 &&
+	    params->command != IFL_CMD_VERIFICATION) {
+		return false;
+	}
+	if (params->verification_drop_limit != 0 &&
+	    (params->command != IFL_CMD_FW_INFO ||
+	     (params->verification_drop_type != IFL_FRAME_ACK &&
+	      params->verification_drop_type != IFL_FRAME_RESPONSE) ||
+	     (params->verification_drop_type == IFL_FRAME_RESPONSE &&
+	      !params->wait_for_response))) {
+		return false;
+	}
+#endif
+	return params->max_attempts != 0 &&
 	       params->payload_len <= IFL_MAX_PAYLOAD_SIZE &&
 	       (params->payload_len == 0 || params->payload != NULL);
 }
@@ -528,7 +545,7 @@ enum ifl_tx_request_status ifl_transmit_sync(const struct ifl_tx_params *params,
 		goto release;
 	}
 	finish_timeout = (int64_t)params->max_attempts *
-		((int64_t)params->response_timeout_ms + CONFIG_IFL_ACK_TIMEOUT +
+		((int64_t)params->response_timeout_ms + ifl_tx_ack_timeout_ms(params) +
 		 CONFIG_IFL_UART_TX_MUTEX_TIMEOUT + CONFIG_IFL_UART_TX_TIMEOUT +
 		 CONFIG_IFL_UART_TX_ABORT_TIMEOUT + CONFIG_IFL_TX_MSG_HANDLE_FINISH_TIMEOUT_MARGIN);
 	if (k_sem_take(&record->finished, K_MSEC(finish_timeout)) != 0) {

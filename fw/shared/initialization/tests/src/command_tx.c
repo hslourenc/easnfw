@@ -12,10 +12,39 @@
 #include <zephyr/ztest.h>
 
 K_THREAD_STACK_DEFINE(command_tx_stack, 2048);
+K_THREAD_STACK_DEFINE(delayed_reply_stack, 2048);
 static struct k_thread command_tx_thread;
+static struct k_thread delayed_reply_thread;
 static struct ifl_tx_result result;
 static uint8_t decoded[IFL_MAX_DECODED_FRAME_SIZE];
 void test_set_hwinfo_result(int result);
+
+/** @brief Reply after the normal ACK timeout, as a slow verification peer would. */
+static void delayed_reply(void *arg1, void *arg2, void *arg3)
+{
+	struct ifl_rx_msgq_data reply = {0};
+	struct ifl_frame frame;
+	uint8_t frame_data[IFL_MAX_DECODED_FRAME_SIZE];
+
+	ARG_UNUSED(arg1);
+	ARG_UNUSED(arg2);
+	ARG_UNUSED(arg3);
+	do {
+		zassert_ok(test_uart_get_frame(&frame, frame_data, sizeof(frame_data)));
+	} while (frame.command != IFL_CMD_VERIFICATION);
+	reply.command = frame.command;
+	memcpy(reply.request_id, frame.request_id, sizeof(reply.request_id));
+	k_sleep(K_MSEC(CONFIG_IFL_ACK_TIMEOUT + 10));
+	reply.type = IFL_FRAME_ACK;
+	reply.payload_len = 6;
+	reply.payload[0] = IFL_STAT__OK;
+	zassert_ok(k_msgq_put(&ifl_command_reply_queue, &reply, K_NO_WAIT));
+	reply.type = IFL_FRAME_RESPONSE;
+	reply.payload_len = 2;
+	reply.payload[0] = VERIFICATION_ERROR_STATUS;
+	reply.payload[1] = 1;
+	zassert_ok(k_msgq_put(&ifl_command_reply_queue, &reply, K_NO_WAIT));
+}
 
 ZTEST(ifl_command_tx, test_requests_retries_and_copied_payload)
 {
@@ -112,6 +141,35 @@ ZTEST(ifl_command_tx, test_requests_retries_and_copied_payload)
 	params.command = IFL_CMD_FW_INFO;
 	params.payload_len = sizeof(payload);
 
+	params.verification_ack_timeout_ms = 50;
+	zassert_equal(ifl_transmit_sync(&params, &result), IFL_TX_REQ_STATUS_INVALID_PARAM);
+	params.command = IFL_CMD_VERIFICATION;
+	params.payload_len = 1;
+	params.max_attempts = 1;
+	payload[0] = VERIFICATION_ERROR_STATUS;
+	test_uart_set_reply_mode(REPLY_NONE);
+	zassert_not_null(k_thread_create(&delayed_reply_thread, delayed_reply_stack,
+					 K_THREAD_STACK_SIZEOF(delayed_reply_stack), delayed_reply,
+					 NULL, NULL, NULL, 5, 0, K_NO_WAIT));
+	zassert_equal(ifl_transmit_sync(&params, &result), IFL_TX_REQ_STATUS_SUCCESS);
+	zassert_true(result.cmd_acked);
+	zassert_true(result.cmd_accepted);
+	zassert_false(result.response_timed_out);
+	zassert_ok(k_thread_join(&delayed_reply_thread, K_SECONDS(1)));
+	params.verification_ack_timeout_ms = 0;
+	params.command = IFL_CMD_FW_INFO;
+	params.payload_len = sizeof(payload);
+	params.max_attempts = 3;
+
+	params.verification_drop_limit = 1;
+	params.verification_drop_type = IFL_FRAME_RESPONSE;
+	params.wait_for_response = false;
+	zassert_equal(ifl_transmit_sync(&params, &result), IFL_TX_REQ_STATUS_INVALID_PARAM);
+	params.verification_drop_type = IFL_FRAME_COMMAND;
+	params.wait_for_response = true;
+	zassert_equal(ifl_transmit_sync(&params, &result), IFL_TX_REQ_STATUS_INVALID_PARAM);
+	params.verification_drop_limit = 0;
+
 	test_uart_set_reply_mode(REPLY_REJECT);
 	zassert_equal(ifl_transmit_sync(&params, &result), IFL_TX_REQ_STATUS_SUCCESS);
 	zassert_true(result.cmd_acked);
@@ -129,6 +187,41 @@ ZTEST(ifl_command_tx, test_requests_retries_and_copied_payload)
 	for (int i = 0; i < 2; ++i) {
 		zassert_ok(test_uart_get_frame(&frame, decoded, sizeof(decoded)));
 		zassert_mem_equal(frame.request_id, request_id, sizeof(request_id));
+	}
+
+	{
+		const uint8_t operations[] = {
+			VERIFICATION_DROP_ACK_ONCE, VERIFICATION_DROP_RESPONSE_ONCE,
+			VERIFICATION_DROP_ACK_ALL, VERIFICATION_DROP_RESPONSE_ALL,
+		};
+		uint8_t response[7];
+		size_t len;
+
+		for (size_t i = 0; i < ARRAY_SIZE(operations); ++i) {
+			bool all = i >= 2;
+			bool ack = i == 0 || i == 2;
+			uint8_t attempts = all ? CONFIG_IFL_CMD_FW_INFO_MAX_ATTEMPTS : 2;
+
+			test_uart_set_reply_mode(REPLY_OK);
+			zassert_equal(verification_handle(operations[i], response, sizeof(response),
+							  &len), IFL_STAT__OK);
+			zassert_true(verification_response_valid(operations[i], response, len));
+			zassert_equal(response[1], attempts);
+			zassert_equal(response[2], all ? attempts : 1);
+			zassert_equal(response[3], all && ack);
+			zassert_equal(response[4], !(all && ack));
+			zassert_equal(response[5], !(all && ack));
+			zassert_equal(response[6], all);
+			for (int j = 0; j < attempts; ++j) {
+				zassert_ok(test_uart_get_frame(&frame, decoded, sizeof(decoded)));
+				if (j == 0) {
+					memcpy(request_id, frame.request_id, sizeof(request_id));
+				} else {
+					zassert_mem_equal(frame.request_id, request_id,
+							  sizeof(request_id));
+				}
+			}
+		}
 	}
 
 	test_uart_set_reply_mode(REPLY_NONE);

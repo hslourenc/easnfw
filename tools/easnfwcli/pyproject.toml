@@ -13,6 +13,6 @@ dependencies = ["pyserial>=3.5"]
 easnfwcli = "easnfwcli:main"
 
 [tool.setuptools]
-py-modules = ["easnfwcli", "common_prepare", "common_post", "candidate",
+py-modules = ["easnfwcli", "common_prepare", "common_post", "candidate", "verification_cases",
               "easnfw_common_req_001_tc_001", "easnfw_common_req_001_tc_002",
               "easnfw_common_req_001_tc_003", "easnfw_common_req_001_tc_004"]

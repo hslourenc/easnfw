@@ -745,6 +745,7 @@ EASNFW-COMMON-REQ-018-TC-001: aborted transmission - EASNFW-SENSOR
 Procedure
 """""""""
 
+#. Run ``ifl_status sensor`` until the peer handshake has finished
 #. Run ``ifl_uart_event sensor aborted``
 
 Expected Results
@@ -907,7 +908,7 @@ Procedure
 
 #. Run ``print_fw_ver cloud``, then run ``ifl_peer sensor`` and record its
    receive order
-#. Reset EASNFW-CLOUD using its reset button
+#. Reset EASNFW-CLOUD using its reset button or a debug-probe pin reset
 #. Run ``ifl_peer sensor`` after EASNFW-CLOUD's peer handshake
 #. Record the version of the EASNFW-CLOUD verification image
 

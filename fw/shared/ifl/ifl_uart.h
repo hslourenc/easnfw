@@ -45,6 +45,13 @@ struct ifl_uart_buffer_stats {
 	uint32_t reused;
 };
 
+/** Snapshot of a verification-only injected receive-chunk loss. */
+struct ifl_uart_drop_status {
+	bool armed;
+	bool dropped;
+	uint64_t loss_count;
+};
+
 /** UART event paths available to verification images. */
 enum ifl_uart_verification_event {
 	IFL_UART_VERIFY_RX_STOPPED,
@@ -58,6 +65,21 @@ enum ifl_uart_verification_event {
  * @param stats Destination for the counters.
  */
 void ifl_uart_buffer_stats_get(struct ifl_uart_buffer_stats *stats);
+
+/**
+ * @brief Inject a queue-full loss for the next received UART chunk.
+ *
+ * @return 0 if armed, or a negative error if reception is unavailable or
+ *         an injection is already armed.
+ */
+int ifl_uart_verify_drop_next(void);
+
+/**
+ * @brief Obtain the injection state and receive loss counter.
+ *
+ * @param status Destination for the synchronized snapshot.
+ */
+void ifl_uart_verify_drop_status(struct ifl_uart_drop_status *status);
 
 /**
  * @brief Exercise a UART event path and check its required effects.

@@ -81,6 +81,13 @@ struct ifl_tx_params {
 	uint8_t max_attempts;
 	bool wait_for_response;
 	uint32_t response_timeout_ms;
+#ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
+	/** Override the ACK timeout for a verification command; zero uses the default. */
+	uint32_t verification_ack_timeout_ms;
+	/** Drop up to this many matching replies of the selected type. */
+	uint8_t verification_drop_type;
+	uint8_t verification_drop_limit;
+#endif
 };
 
 /** Transmission results, including caller-owned response storage. */
@@ -92,6 +99,11 @@ struct ifl_tx_result {
 	uint8_t response[IFL_MAX_PAYLOAD_SIZE];
 	size_t response_len;
 	uint64_t response_order;
+#ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
+	/** Number of transmission attempts and deliberately dropped replies. */
+	uint8_t verification_attempts;
+	uint8_t verification_dropped;
+#endif
 };
 
 /** Decoded frame; payload storage remains owned by the caller. */

@@ -23,6 +23,19 @@ LOG_MODULE_REGISTER(easnfw_ifl_command_tx, LOG_LEVEL_INF);
 
 static struct ifl_rx_msgq_data reply;
 
+#ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
+/** @brief Discard a matching reply requested by this verification transmission. */
+static bool verification_drop(struct ifl_tx_record *record, enum ifl_frame_type type)
+{
+	if (record->params.verification_drop_type != type ||
+	    record->result.verification_dropped >= record->params.verification_drop_limit) {
+		return false;
+	}
+	++record->result.verification_dropped;
+	return true;
+}
+#endif
+
 static void report_error(enum easnfw_error error)
 {
 	if (error_handling_report(error) != 0) {
@@ -43,7 +56,7 @@ static bool wait_acknowledgement(struct ifl_tx_record *record,
 				 const uint8_t request_id[IFL_REQUEST_ID_SIZE],
 				 bool *accepted)
 {
-	k_timepoint_t deadline = sys_timepoint_calc(K_MSEC(CONFIG_IFL_ACK_TIMEOUT));
+	k_timepoint_t deadline = sys_timepoint_calc(K_MSEC(ifl_tx_ack_timeout_ms(&record->params)));
 
 	while (!sys_timepoint_expired(deadline)) {
 		if (k_msgq_get(&ifl_command_reply_queue, &reply,
@@ -55,6 +68,11 @@ static bool wait_acknowledgement(struct ifl_tx_record *record,
 			report_error(ERR_IFL_TX_THREAD_UNEXPECTED_ACK);
 			continue;
 		}
+#ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
+		if (verification_drop(record, IFL_FRAME_ACK)) {
+			continue;
+		}
+#endif
 		record->result.cmd_acked = true;
 		*accepted = reply.payload[0] == IFL_STAT__OK;
 		if (*accepted) {
@@ -91,6 +109,11 @@ static bool wait_response(struct ifl_tx_record *record,
 			report_error(ERR_IFL_TX_THREAD_UNEXPECTED_RSP);
 			continue;
 		}
+#ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
+		if (verification_drop(record, IFL_FRAME_RESPONSE)) {
+			continue;
+		}
+#endif
 		record->result.response_timed_out = false;
 		record->result.response_len = reply.payload_len;
 		memcpy(record->result.response, reply.payload, reply.payload_len);
@@ -118,6 +141,9 @@ static void transmit(struct ifl_tx_record *record)
 		return;
 	}
 	for (unsigned int attempt = 0; attempt < record->params.max_attempts; ++attempt) {
+#ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
+		++record->result.verification_attempts;
+#endif
 		k_msgq_purge(&ifl_command_reply_queue);
 		if (ifl_uart_send(&command) != 0) {
 			continue;

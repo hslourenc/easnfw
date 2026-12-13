@@ -23,6 +23,17 @@ struct ifl_tx_record {
 /** Request admission, opened only after initialization succeeds. */
 extern atomic_t ifl_request_admission;
 
+/** @brief Return the acknowledgement timeout for a transmission. */
+static inline uint32_t ifl_tx_ack_timeout_ms(const struct ifl_tx_params *params)
+{
+#ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
+	if (params->verification_ack_timeout_ms != 0) {
+		return params->verification_ack_timeout_ms;
+	}
+#endif
+	return CONFIG_IFL_ACK_TIMEOUT;
+}
+
 /**
  * @brief Release a reference to a queued transmission record.
  *

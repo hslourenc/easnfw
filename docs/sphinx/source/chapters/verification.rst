@@ -12,6 +12,7 @@ integrates a USB-to-serial adapter, which in turn allows communicating with the
 shell through UART. The shell exposed by EASNFW-SENSOR, denominated
 EASNFW-SENSOR-SHELL, exposes a set of commands used to exchange data with
 EASNFW-SENSOR and trigger specific code paths of the application.
+EASNFW-CLI terminates commands with a carriage return.
 
 EASNFW-CLI is a PC command-line tool that acts as a bridge between the user and
 EASNFW-SENSOR-SHELL, orchestrating the execution of test cases and other tasks
@@ -150,6 +151,11 @@ Currently supported ``CASE`` values:
   run. ``CASE-SPECIFIC-OPTIONS`` cannot be used with ``all``.
 * ``all-cloud``: runs EASNFW-CLOUD cases 005 through 008 with the same option
   handling as ``all``.
+* ``easnfw-common-req-002-tc-001`` through
+  ``easnfw-common-req-019-tc-002``: the non-MCUboot common requirement cases.
+* ``all-requirements``: runs those non-MCUboot cases in requirement order.
+* ``ifl-faults``: exercises and checks reply loss, retry exhaustion, receive
+  chunk loss and subsequent communication on both firmwares.
 
 ``COMMON-OPTIONS``:
 
@@ -157,18 +163,21 @@ Currently supported ``CASE`` values:
   selects the port automatically if exactly one serial port is detected.
 * ``--timeout SECONDS``: per-operation timeout, i.e. how long EASNFW-CLI waits
   for a response, prompt or event from EASNFW-SENSOR or EASNFW-SENSOR-SHELL;
-  defaults to 30 seconds for EASNFW-SENSOR cases and 120 seconds for
-  EASNFW-CLOUD cases.
+  defaults to 30 seconds for EASNFW-SENSOR MCUboot cases and 120 seconds for
+  EASNFW-CLOUD MCUboot and non-MCUboot cases.
 * ``--device-id ID``: debug probe serial number for EASNFW-SENSOR. Required
   when flashing; verify that it and ``--port`` identify the same EASNFW-SENSOR
   board.
 * ``--cloud-device-id ID``: debug probe serial number for EASNFW-CLOUD.
-  Required for EASNFW-CLOUD preparation or post-execution; verify the board
-  identity before flashing.
+  Required for EASNFW-CLOUD preparation or MCUboot post-execution; verify the
+  board identity before flashing. Also required for the debug-probe pin reset
+  in :ref:`easnfw_common_req_014_tc_001`.
 * ``--common-prep``: build and flash the selected firmware's common verification
-  image before the case. This is not run by default. Only applies to the first
-  test case run if ``CASE`` is ``all`` or ``all-cloud``.
-* ``--skip-case-prep``: skip the case-specific preparation stage.
+  image before the case. For non-MCUboot cases it builds and flashes both
+  verification images and requires both device IDs. This is not run by
+  default. For a suite, it runs only before the first case.
+* ``--skip-case-prep``: skip the case-specific preparation stage. Non-MCUboot
+  cases have no case-specific preparation.
 * ``--skip-post``: skip the selected firmware's post-execution version check
   and restoration.
 
@@ -189,12 +198,20 @@ modifies the selected board's firmware. EASNFW-CLOUD cases also require a
 working IFL connection and an EASNFW-SENSOR verification image. EASNFW-CLOUD
 execution and restoration have not yet been verified on hardware.
 
+Non-MCUboot cases use the versions in both retained verification builds as
+their expected versions. They reset EASNFW-SENSOR before each case and check
+the selected firmware's version afterward, warning if it is not official.
+They do not restore images because they do not install candidate images.
+The pin-reset case uses ``nrfutil device reset --reset-kind RESET_PIN``; the
+probe and board must support that operation.
+
 ``CASE-SPECIFIC-OPTIONS``:
 
 .. note::
 
    ``CASE-SPECIFIC-OPTIONS`` cannot be used if ``CASE`` is ``all`` or
-   ``all-cloud``.
+   ``all-cloud`` or ``all-requirements``. Image options only apply to
+   individual MCUboot cases.
 
 * ``--image PATH``: use this candidate image instead
   of the case's default image. Case preparation checks that a supplied image
@@ -452,6 +469,28 @@ corresponding requirement are observed by the verification check. The
 ``stopped`` and ``aborted`` events are simulated; ``disabled`` stops and
 restarts the actual UART reception. The ``cloud`` option requires a working
 IFL connection and an EASNFW-CLOUD verification image.
+
+``ifl_fault``
+-------------
+
+``ifl_fault FW FAULT`` sends a firmware-information request from ``FW`` and
+discards matching replies inside its command TX thread. ``FW`` is ``sensor`` or
+``cloud``; ``FAULT`` is ``ack-once``, ``response-once``, ``ack-all`` or
+``response-all``. The response reports attempts, dropped replies and the final
+acknowledgement and response timeout flags. This simulates reply loss after
+frame parsing; it does not interrupt the physical link. The ``cloud`` option
+requires a working IFL connection.
+
+``ifl_chunk_fault``
+-------------------
+
+``ifl_chunk_fault FW arm`` makes the next received UART chunk on ``FW`` follow
+the receive queue-full loss path. ``ifl_chunk_fault FW status`` reports whether
+the injection remains armed, whether it occurred, and the loss counter.
+``FW`` is ``sensor`` or ``cloud``. This simulates one queue-full loss without
+actually filling the queue. An armed injection remains active until a chunk is
+received or the firmware resets. A dropped chunk may make the next command fail
+or require retries; later frames exercise parser resynchronization.
 
 ``error_handling_status``
 -------------------------
