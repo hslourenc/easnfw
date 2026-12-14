@@ -21,6 +21,14 @@ enum easnfw_error {
 	ERR_IFL_RX_ORDER_EXHAUSTED,
 	ERR_IFL_RX_UART_ERROR,
 	ERR_IFL_RX_UART_ENABLE_FAILED,
+	ERR_NVS_INIT_FAILED,
+	ERR_MASS_STORAGE_INIT_FAILED,
+	ERR_SENSORS_INIT_FAILED,
+	ERR_ACQUISITION_FAILED,
+	ERR_ACQUISITION_BLOCKED,
+	ERR_ACQUISITION_BUSY,
+	/** Number of recognized error codes. */
+	ERR_COUNT,
 };
 
 /**
@@ -44,5 +52,52 @@ bool error_handling_is_ready(void);
  * @return 0 on success, or a negative error code.
  */
 int error_handling_report(enum easnfw_error error);
+
+#ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
+/**
+ * @brief Inject a non-reset fatal error using isolated verification storage.
+ *
+ * @param error Error classified as a non-reset fatal error.
+ * @return 0 on success, -EALREADY if a fatal error is latched, or another error.
+ */
+int error_handling_report_verification(enum easnfw_error error);
+
+/**
+ * @brief Inject an isolated reset-recoverable verification fatal.
+ *
+ * @return 0 if queued, -EALREADY if a fatal is latched, or another error.
+ */
+int error_handling_report_verification_reset(void);
+
+/**
+ * @brief Get the persistence result of the injected fatal diagnostic.
+ *
+ * @return 0 when stored, -ENOENT before injection, -EINPROGRESS while pending,
+ *         or the persistence or cancellation error.
+ */
+int error_handling_verification_result(void);
+#endif
+
+/**
+ * @brief Read the first fatal error latched during the current boot.
+ *
+ * @param error Receives the latched error.
+ * @return 0 on success, -ENOENT if no fatal error is latched, or -EINVAL.
+ */
+int error_handling_fatal_get(enum easnfw_error *error);
+
+/**
+ * @brief Stop component-specific work when a fatal error is first reported.
+ *
+ * This hook must be safe in interrupt context and must not block.
+ */
+void error_handling_on_fatal(void);
+
+/**
+ * @brief Notify the peer of a fatal error when the IFL is available.
+ *
+ * Called only from the Error Handling Thread and may wait for IFL.
+ */
+void error_handling_notify_peer(void);
 
 #endif

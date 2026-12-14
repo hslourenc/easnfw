@@ -1,0 +1,7 @@
+mainmenu "Debug payload test"
+
+config EASNFW_CONNECTIVITY_RETRY_SECONDS
+	int
+	default 1
+
+source "Kconfig.zephyr"

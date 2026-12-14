@@ -1,25 +1,42 @@
 #include "error_handling.h"
 
+#include "error_policy.h"
 #include "objects/msgqueues.h"
 #include "objects/threads.h"
 
 #include <errno.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/atomic.h>
 
 LOG_MODULE_REGISTER(easnfw_error_handling, LOG_LEVEL_INF);
 
 /** Stack size for the Error Handling Thread, in bytes. */
-#define ERROR_HANDLING_STACK_SIZE 1024
+#define ERROR_HANDLING_STACK_SIZE 2048
 /** Priority of the Error Handling Thread. */
 #define ERROR_HANDLING_PRIORITY 5
 
 K_THREAD_STACK_DEFINE(error_handling_stack, ERROR_HANDLING_STACK_SIZE);
 static struct k_thread error_handling_thread;
 static bool started;
+extern struct k_sem error_handling_fatal_sem;
+extern atomic_t error_handling_first_fatal;
+#ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
+extern atomic_t error_handling_verification_state;
+#endif
 
 static void error_handling_entry(void *arg1, void *arg2, void *arg3)
 {
 	enum easnfw_error error;
+	struct k_poll_event events[] = {
+		K_POLL_EVENT_INITIALIZER(K_POLL_TYPE_SEM_AVAILABLE, K_POLL_MODE_NOTIFY_ONLY,
+					 &error_handling_fatal_sem),
+		K_POLL_EVENT_INITIALIZER(K_POLL_TYPE_MSGQ_DATA_AVAILABLE, K_POLL_MODE_NOTIFY_ONLY,
+					 &error_handling_queue),
+	};
+	atomic_val_t latched;
+#ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
+	atomic_val_t handled = 0;
+#endif
 	int err;
 
 	ARG_UNUSED(arg1);
@@ -27,12 +44,49 @@ static void error_handling_entry(void *arg1, void *arg2, void *arg3)
 	ARG_UNUSED(arg3);
 
 	for (;;) {
-		err = k_msgq_get(&error_handling_queue, &error, K_FOREVER);
-		if (err != 0) {
-			LOG_ERR("Failed to receive an error: %d", err);
+		if (k_sem_take(&error_handling_fatal_sem, K_NO_WAIT) == 0) {
+			latched = atomic_get(&error_handling_first_fatal);
+#ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
+			if (latched == handled) {
+				continue;
+			}
+			handled = latched;
+			error = (enum easnfw_error)
+				((latched & ~(atomic_val_t)ERROR_HANDLING_VERIFICATION_FLAG) - 1);
+			if ((latched & ERROR_HANDLING_VERIFICATION_FLAG) != 0) {
+				if (!atomic_cas(&error_handling_verification_state,
+						ERROR_VERIFICATION_QUEUED,
+						ERROR_VERIFICATION_PROCESSING)) {
+					continue;
+				}
+				LOG_ERR("Verification fatal EASNFW error: %d", (int)error);
+				err = error_policy_handle_verification_fatal(error);
+				if (!atomic_cas(&error_handling_verification_state,
+						ERROR_VERIFICATION_PROCESSING,
+						err == 0 ? ERROR_VERIFICATION_COMPLETE : err)) {
+					atomic_cas(&error_handling_verification_state,
+						   ERROR_VERIFICATION_PREEMPTED_PROCESSING, -ECANCELED);
+				}
+				continue;
+			}
+#else
+			error = (enum easnfw_error)(latched - 1);
+#endif
+			LOG_ERR("Fatal EASNFW error: %d", (int)error);
+			error_policy_handle_fatal(error);
 			continue;
 		}
-		LOG_ERR("EASNFW error: %d", (int)error);
+		err = k_msgq_get(&error_handling_queue, &error, K_NO_WAIT);
+		if (err == 0) {
+			LOG_ERR("EASNFW error: %d", (int)error);
+			continue;
+		}
+		err = k_poll(events, ARRAY_SIZE(events), K_FOREVER);
+		if (err != 0) {
+			LOG_ERR("Failed to wait for an error: %d", err);
+		}
+		events[0].state = K_POLL_STATE_NOT_READY;
+		events[1].state = K_POLL_STATE_NOT_READY;
 	}
 }
 

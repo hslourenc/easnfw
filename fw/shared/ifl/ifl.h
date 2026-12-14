@@ -19,6 +19,8 @@
 #define IFL_FW_VERSION_MAX_SIZE 255U
 /** Maximum size of an IFL firmware-information payload. */
 #define IFL_FW_INFO_MAX_SIZE (IFL_FW_VERSION_MAX_SIZE + 5U)
+/** Size of a version 1 EASNFW-CLOUD connectivity-status payload. */
+#define IFL_CLOUD_STATUS_SIZE 15U
 
 /** Frame types used on the inter-firmware link. */
 enum ifl_frame_type {
@@ -30,7 +32,39 @@ enum ifl_frame_type {
 /** Commands supported by the inter-firmware link. */
 enum ifl_command {
 	IFL_CMD_FW_INFO = 0x02,
+	IFL_CMD_CLOUD_STATUS = 0x03,
+	IFL_CMD_STOP_ACQUISITION = 0x04,
+	IFL_CMD_DIAGNOSTIC_CONTEXT = 0x05,
+	IFL_CMD_MOCK_DELIVERY = 0x06,
+	IFL_CMD_DIAGNOSTIC_PUBLISH = 0x07,
 	IFL_CMD_VERIFICATION = 0xf0,
+};
+
+/** Cellular registration state reported by EASNFW-CLOUD. */
+enum cloud_connectivity_state {
+	CLOUD_CONNECTIVITY_NOT_STARTED,
+	CLOUD_CONNECTIVITY_STARTING,
+	CLOUD_CONNECTIVITY_SEARCHING,
+	CLOUD_CONNECTIVITY_REGISTERED,
+	CLOUD_CONNECTIVITY_DENIED,
+	CLOUD_CONNECTIVITY_DISCONNECTED,
+	CLOUD_CONNECTIVITY_MODEM_ERROR,
+};
+
+/** State of the EASNFW-CLOUD power-on payload. */
+enum cloud_power_on_state {
+	CLOUD_POWER_ON_NOT_QUEUED,
+	CLOUD_POWER_ON_PENDING,
+	CLOUD_POWER_ON_ACKNOWLEDGED,
+};
+
+/** EASNFW-CLOUD connectivity and UTC status. */
+struct cloud_connectivity_status {
+	enum cloud_connectivity_state state;
+	/** Most recent modem initialization or connection setup error. */
+	int32_t error;
+	bool utc_valid;
+	int64_t utc_ms;
 };
 
 /** Status values sent in command acknowledgements. */
@@ -139,6 +173,13 @@ int ifl_init(const struct device *dev);
 enum ifl_init_status ifl_init_status_get(void);
 
 /**
+ * @brief Latch a peer request to stop local acquisition.
+ *
+ * @return 0 on success or -ENOTSUP when this component cannot acquire data.
+ */
+int ifl_stop_acquisition(void);
+
+/**
  * @brief Submit a command and wait for its transmission results.
  *
  * @param params Transmission parameters and command payload.
@@ -180,6 +221,38 @@ int ifl_fw_info_encode(const struct ifl_fw_info *info, uint8_t *output,
  */
 int ifl_fw_info_decode(const uint8_t *payload, size_t payload_len,
 		       struct ifl_fw_info *info);
+
+/**
+ * @brief Encode a cloud connectivity-status response.
+ *
+ * @param status Status to encode.
+ * @param output Destination buffer.
+ * @param capacity Available output bytes.
+ * @return 0 on success or a negative error code.
+ */
+int ifl_cloud_status_encode(const struct cloud_connectivity_status *status,
+			    uint8_t *output, size_t capacity);
+
+/**
+ * @brief Decode and validate a cloud connectivity-status response.
+ *
+ * @param payload Encoded status.
+ * @param length Encoded byte count.
+ * @param status Destination status.
+ * @return 0 on success or a negative error code.
+ */
+int ifl_cloud_status_decode(const uint8_t *payload, size_t length,
+			    struct cloud_connectivity_status *status);
+
+/**
+ * @brief Request EASNFW-CLOUD connectivity status over IFL.
+ *
+ * @param status Receives the decoded status.
+ * @param result Caller-owned IFL transmission result storage.
+ * @return 0 on success or a negative error code.
+ */
+int ifl_cloud_status_get(struct cloud_connectivity_status *status,
+			 struct ifl_tx_result *result);
 
 /**
  * @brief Encode and delimit a frame for transmission.

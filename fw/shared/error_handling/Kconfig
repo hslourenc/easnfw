@@ -1,0 +1,13 @@
+config EASNFW_ERROR_HANDLING
+	bool
+	default y
+	select POLL
+
+config BOUNDED_RESET_MIN_INTERVAL
+	int "Minimum accumulated uptime for five recovery resets (milliseconds)"
+	range 1 86400000
+	default 120000
+	help
+	  Once five application-triggered resets have been recorded, another
+	  recovery reset is permitted only when the current uptime plus the four
+	  most recent recorded uptimes is strictly greater than this value.

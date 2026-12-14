@@ -1,13 +1,19 @@
 #include "initialization/initialization.h"
+#include "nvs/nvs_store.h"
 
 #include <app_version.h>
 #include <errno.h>
 #include <string.h>
 #include <zephyr/drivers/hwinfo.h>
+#include <zephyr/sys/atomic.h>
 #include <zephyr/ztest.h>
 
 static int hwinfo_result;
 static uint32_t hwinfo_cause;
+static int nvs_status_at_error_init;
+atomic_t test_confirmation_calls;
+atomic_t test_confirmation_result;
+K_SEM_DEFINE(test_confirmation_attempted, 0, 1);
 
 void test_set_hwinfo_result(int result)
 {
@@ -22,6 +28,10 @@ int z_impl_hwinfo_get_reset_cause(uint32_t *cause)
 
 int error_handling_init(void)
 {
+	uint32_t value;
+
+	nvs_status_at_error_init = nvs_store_read(NVS_STORE_RESET_HISTORY, &value,
+						 sizeof(value));
 	return 0;
 }
 
@@ -32,7 +42,9 @@ bool error_handling_is_ready(void)
 
 int fw_upgrade_confirm(void)
 {
-	return 0;
+	atomic_inc(&test_confirmation_calls);
+	k_sem_give(&test_confirmation_attempted);
+	return (int)atomic_get(&test_confirmation_result);
 }
 
 static void reset_test(void *fixture)
@@ -73,6 +85,14 @@ ZTEST(initialization, test_newer_peer_snapshot_wins)
 	init_peer_info_reset();
 	zassert_ok(init_peer_info_get(&snapshot));
 	zassert_false(snapshot.valid);
+}
+
+ZTEST(initialization, test_nvs_is_mounted_before_error_handling)
+{
+	nvs_status_at_error_init = -ENODEV;
+	/* This native target has no IFL UART, after NVS and error handling start. */
+	zassert_equal(init_run(INIT_COMPONENT_SENSOR), -ENODEV);
+	zassert_equal(nvs_status_at_error_init, -ENOENT);
 }
 
 ZTEST(initialization, test_ifl_unavailable_on_uart_initialization_failure)

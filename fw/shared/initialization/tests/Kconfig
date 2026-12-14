@@ -9,9 +9,37 @@ config EASNFW_IMG_TYPE_VERIF
 	bool
 	default y
 
+config EASNFW_CLOUD
+	bool
+	default y
+
 config EASNFW_VERIF_UPLOAD_RECEIVER
 	bool
 	default y
+
+config EASNFW_CONNECTIVITY_STACK_SIZE
+	int
+	default 2048
+
+config EASNFW_CONNECTIVITY_PRIORITY
+	int
+	default 5
+
+config EASNFW_CONNECTIVITY_RETRY_SECONDS
+	int
+	default 1
+
+config EASNFW_AUDIO_SAMPLE_RATE_HZ
+	int
+	default 48000
+
+config EASNFW_AUDIO_SAMPLES_PER_BLOCK
+	int
+	default 1536
+
+config EASNFW_UTC_SYNC_RETRY_SECONDS
+	int
+	default 1
 
 rsource "../../ifl/Kconfig"
 

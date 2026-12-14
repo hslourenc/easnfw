@@ -972,13 +972,709 @@ Expected Results
 
 The command succeeds and reports ``ready``.
 
+.. _easnfw_common_req_020_test_cases:
+
+EASNFW-COMMON-REQ-020 Test Cases
+--------------------------------
+
+The native initialization tests also exercise initialization ordering and the
+NVS mount-failure path using simulated flash.
+
+.. _easnfw_common_req_020_tc_001:
+
+EASNFW-COMMON-REQ-020-TC-001: NVS initialization - EASNFW-SENSOR
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+#. Reset EASNFW-SENSOR using ``reset sensor``
+#. Run ``nvs_status sensor``
+
+Expected Results
+""""""""""""""""
+
+The command succeeds and reports ``ready``.
+
+.. _easnfw_common_req_020_tc_002:
+
+EASNFW-COMMON-REQ-020-TC-002: NVS initialization - EASNFW-CLOUD
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+#. Reset EASNFW-CLOUD using ``reset cloud``
+#. Run ``nvs_status cloud``
+
+Expected Results
+""""""""""""""""
+
+The command succeeds and reports ``ready``.
+
+.. _easnfw_common_req_021_test_cases:
+
+EASNFW-COMMON-REQ-021 Test Cases
+--------------------------------
+
+The reset-history cases exercise calculations in RAM without triggering a
+reset. The fatal injection cases use an isolated verification NVS entry.
+
+.. _easnfw_common_req_021_tc_001:
+
+EASNFW-COMMON-REQ-021-TC-001: reset history - EASNFW-SENSOR
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+#. Run ``reset_policy_test sensor``.
+
+Expected Results
+""""""""""""""""
+
+The command succeeds and reports ``verified`` for the first five resets,
+the equality and greater-than boundaries, and a corrupted history.
+
+.. _easnfw_common_req_021_tc_002:
+
+EASNFW-COMMON-REQ-021-TC-002: reset history - EASNFW-CLOUD
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+#. Run ``reset_policy_test cloud``.
+
+Expected Results
+""""""""""""""""
+
+The command succeeds and reports ``verified`` for the first five resets,
+the equality and greater-than boundaries, and a corrupted history.
+
+.. _easnfw_common_req_021_tc_003:
+
+EASNFW-COMMON-REQ-021-TC-003: diagnostic context - EASNFW-SENSOR
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+With the microphone, environmental sensor and SD card available:
+
+Procedure
+"""""""""
+
+#. Run ``diagnostic_context sensor``.
+
+Expected Results
+""""""""""""""""
+
+The command reports component ``1``, ready mass storage and sensors, a valid
+initial cloud-readiness state, and acquisition not stopped.
+
+.. _easnfw_common_req_021_tc_004:
+
+EASNFW-COMMON-REQ-021-TC-004: fatal diagnostic - EASNFW-SENSOR
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+#. Wait for EASNFW-SENSOR mass storage, sensors and EASNFW-CLOUD readiness.
+#. Run ``fatal_test sensor inject`` and poll ``fatal_test sensor status``.
+#. Run ``acquisition_status`` and poll ``fatal_delivery_status``.
+#. Reset EASNFW-SENSOR and run ``fatal_test sensor clear``.
+
+Expected Results
+""""""""""""""""
+
+The injected error is latched and stored with component ``1`` and acquisition
+stopped. Acquisition reports stopped and the simulated debug delivery
+acknowledges the event with peer context and no persistence or peer error.
+The isolated diagnostic entry is cleared.
+
+.. _easnfw_common_req_021_tc_005:
+
+EASNFW-COMMON-REQ-021-TC-005: fatal diagnostic - EASNFW-CLOUD
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+#. Wait for EASNFW-SENSOR mass storage, sensors and EASNFW-CLOUD readiness.
+#. Run ``fatal_test cloud inject`` and poll ``fatal_test cloud status``.
+#. Run ``acquisition_status`` and poll ``fatal_delivery_status``.
+#. Reset EASNFW-CLOUD, run ``fatal_test cloud clear``, and reset EASNFW-SENSOR.
+
+Expected Results
+""""""""""""""""
+
+The injected error is latched and stored with component ``2``.
+EASNFW-SENSOR acquisition reports stopped and the simulated debug delivery
+acknowledges the event with peer context and no persistence or peer error.
+The isolated diagnostic entry is cleared.
+
+.. _easnfw_common_req_021_tc_006:
+
+EASNFW-COMMON-REQ-021-TC-006: recovery reset - EASNFW-SENSOR
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+#. Check ``fatal_reset_test sensor status``.
+#. Run ``fatal_reset_test sensor inject`` and wait for EASNFW-SENSOR to reboot.
+#. Check ``fatal_reset_test sensor status`` and run ``fatal_reset_test sensor clear``.
+
+Expected Results
+""""""""""""""""
+
+The initial test history is empty. The boot token changes after injection and
+the isolated history contains one reset with error ``18``. Cleanup succeeds.
+
+.. _easnfw_common_req_021_tc_007:
+
+EASNFW-COMMON-REQ-021-TC-007: recovery reset - EASNFW-CLOUD
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+#. Check ``fatal_reset_test cloud status``.
+#. Run ``fatal_reset_test cloud inject`` and poll ``fatal_reset_test cloud status``.
+#. Run ``fatal_reset_test cloud clear`` and reset EASNFW-SENSOR.
+
+Expected Results
+""""""""""""""""
+
+The initial test history is empty. The boot token changes after injection and
+the isolated history contains one reset with error ``18``. Cleanup succeeds.
+
+.. _easnfw_common_req_022_test_cases:
+
+EASNFW-COMMON-REQ-022 Test Cases
+--------------------------------
+
+These cases read live context; they do not write NVS or inject a fatal error.
+
+.. _easnfw_common_req_022_tc_001:
+
+EASNFW-COMMON-REQ-022-TC-001: diagnostic context - EASNFW-CLOUD
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+#. Run ``diagnostic_context cloud``.
+
+Expected Results
+""""""""""""""""
+
+The command reports component ``2``, a valid connectivity state and UTC
+validity flag, a connectivity error value, and no status-query error.
+
+.. _easnfw_common_req_022_tc_002:
+
+EASNFW-COMMON-REQ-022-TC-002: peer diagnostic context - EASNFW-SENSOR
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+With the microphone, environmental sensor and SD card available:
+
+Procedure
+"""""""""
+
+#. Run ``diagnostic_context peer-sensor``.
+
+Expected Results
+""""""""""""""""
+
+The command reports component ``1``, ready mass storage and sensors, a valid
+initial cloud-readiness state, and acquisition not stopped.
+
+.. _easnfw_common_req_024_test_cases:
+
+EASNFW-COMMON-REQ-024 Test Cases
+--------------------------------
+
+The EASNFW-CLI prepares signed candidates with the version in
+:ref:`easnfw_common_req_001_test_cases`. Failure candidates enable a
+verification-only startup fault; healthy candidates do not. The slot write
+checks also exercise :ref:`easnfw_common_req_023`. Post-execution restores the
+retained verification image when necessary.
+
+.. _easnfw_common_req_024_tc_001:
+
+EASNFW-COMMON-REQ-024-TC-001: failed startup - EASNFW-SENSOR
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+#. Record the EASNFW-SENSOR version, upload a readiness-start failure candidate,
+   request a test upgrade, and reset EASNFW-SENSOR.
+#. Read the candidate version, wait for sensors initialization, and read
+   ``cloud_readiness_status``.
+#. Attempt a secondary-slot write using ``fw_img_data sensor 00000000 0``.
+#. Reset EASNFW-SENSOR and read its version.
+
+Expected Results
+""""""""""""""""
+
+The candidate boots, readiness is ``start_failed``, and the slot write is
+rejected. The original version runs after the second reset.
+
+.. _easnfw_common_req_024_tc_002:
+
+EASNFW-COMMON-REQ-024-TC-002: healthy startup - EASNFW-SENSOR
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+#. Record the EASNFW-SENSOR version, upload a healthy candidate, request a
+   test upgrade, and reset EASNFW-SENSOR.
+#. Read the candidate version and attempt a secondary-slot write using
+   ``fw_img_data sensor 00000000 0``, retrying until it succeeds or times out.
+#. Reset EASNFW-SENSOR and read its version.
+
+Expected Results
+""""""""""""""""
+
+The candidate boots, the slot write succeeds, and the candidate remains
+running after the second reset.
+
+.. _easnfw_common_req_024_tc_003:
+
+EASNFW-COMMON-REQ-024-TC-003: failed startup - EASNFW-CLOUD
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+#. Record the EASNFW-CLOUD version, upload a modem-initialization failure
+   candidate, request a test upgrade, and reset EASNFW-CLOUD.
+#. Read the candidate version and poll ``cloud_status``.
+#. Attempt a secondary-slot write using ``fw_img_data cloud 00000000 0``.
+#. Reset EASNFW-CLOUD and read its version.
+
+Expected Results
+""""""""""""""""
+
+The candidate boots, ``cloud_status`` reports a modem initialization error,
+and the slot write is rejected. The original version runs after the second
+reset.
+
+.. _easnfw_common_req_024_tc_004:
+
+EASNFW-COMMON-REQ-024-TC-004: healthy startup - EASNFW-CLOUD
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+#. Record the EASNFW-CLOUD version, upload a healthy candidate, request a test
+   upgrade, and reset EASNFW-CLOUD.
+#. Read the candidate version and attempt a secondary-slot write using
+   ``fw_img_data cloud 00000000 0``, retrying until it succeeds or times out.
+#. Reset EASNFW-CLOUD and read its version.
+
+Expected Results
+""""""""""""""""
+
+The candidate boots, the slot write succeeds, and the candidate remains
+running after the second reset.
+
 EASNFW-SENSOR Requirement-based Test Cases
 ==========================================
 
+.. _easnfw_sensor_req_002_test_cases:
 
+EASNFW-SENSOR-REQ-002 Test Cases
+--------------------------------
+
+.. _easnfw_sensor_req_002_tc_001:
+
+EASNFW-SENSOR-REQ-002-TC-001: mass storage initialization
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+With an existing FAT filesystem on the SD card:
+
+Procedure
+"""""""""
+
+#. Run ``mass_storage_status``
+
+Expected Results
+""""""""""""""""
+
+The command succeeds and reports ``ready``.
+
+.. _easnfw_sensor_req_003_test_cases:
+
+EASNFW-SENSOR-REQ-003 Test Cases
+--------------------------------
+
+.. _easnfw_sensor_req_003_tc_001:
+
+EASNFW-SENSOR-REQ-003-TC-001: sensor initialization
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+With the environmental sensor and microphone connected:
+
+Procedure
+"""""""""
+
+#. Run ``sensors_status``
+
+Expected Results
+""""""""""""""""
+
+The command succeeds and reports ``ready``.
+
+.. _easnfw_sensor_req_004_test_cases:
+
+EASNFW-SENSOR-REQ-004 Test Cases
+--------------------------------
+
+.. _easnfw_sensor_req_004_tc_001:
+
+EASNFW-SENSOR-REQ-004-TC-001: environmental sample
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+With the environmental sensor connected:
+
+Procedure
+"""""""""
+
+#. Run ``environment_sample``
+
+Expected Results
+""""""""""""""""
+
+The command succeeds and reports temperature, pressure, relative humidity and
+gas resistance. Temperature is between -100000 and 150000 milli-degrees
+Celsius; pressure and gas resistance are positive; humidity is between 0 and
+100000 milli-percent.
+
+.. _easnfw_sensor_req_005_test_cases:
+
+EASNFW-SENSOR-REQ-005 Test Cases
+--------------------------------
+
+.. _easnfw_sensor_req_005_tc_001:
+
+EASNFW-SENSOR-REQ-005-TC-001: microphone block
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+With the microphone connected and powered:
+
+Procedure
+"""""""""
+
+#. Run ``audio_sample``
+
+Expected Results
+""""""""""""""""
+
+The command succeeds, reports a full block and a nonzero PCM16 peak.
+This does not establish signal quality or validate the sample rate.
+
+.. _easnfw_sensor_req_006_test_cases:
+
+EASNFW-SENSOR-REQ-006 Test Cases
+--------------------------------
+
+.. _easnfw_sensor_req_006_tc_001:
+
+EASNFW-SENSOR-REQ-006-TC-001: disposable record
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+With an existing FAT filesystem on the SD card:
+
+Procedure
+"""""""""
+
+#. Run ``record_storage_test``.
+
+Expected Results
+""""""""""""""""
+
+The command succeeds and reports ``verified``.
+
+.. _easnfw_sensor_req_010_test_cases:
+
+EASNFW-SENSOR-REQ-010 Test Cases
+--------------------------------
+
+.. _easnfw_sensor_req_010_tc_001:
+
+EASNFW-SENSOR-REQ-010-TC-001: send a disposable record
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+With an existing FAT filesystem on the SD card and EASNFW-CLOUD registered
+on LTE-M, the command uses the simulated backend, which does not create a
+cloud copy.
+
+Procedure
+"""""""""
+
+#. Run ``record_delivery_test``.
+
+Expected Results
+""""""""""""""""
+
+The command succeeds and reports ``verified``.
+
+.. _easnfw_sensor_req_011_test_cases:
+
+EASNFW-SENSOR-REQ-011 Test Cases
+--------------------------------
+
+.. _easnfw_sensor_req_011_tc_001:
+
+EASNFW-SENSOR-REQ-011-TC-001: simulated power-on delivery
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+With IFL, LTE-M and UTC available, the mock does not create a cloud copy.
+
+Procedure
+"""""""""
+
+#. Reset EASNFW-SENSOR.
+#. Poll ``sensor_power_on_status`` until the payload is acknowledged or the
+   configured readiness timeout expires.
+
+Expected Results
+""""""""""""""""
+
+The command reports state ``2`` before the timeout.
+
+.. _easnfw_cloud_req_006_test_cases:
+
+EASNFW-CLOUD-REQ-006 Test Cases
+-------------------------------
+
+With working IFL and LTE-M registration, the simulated backend creates no
+cloud copy. These cases use synthetic snapshots and do not write NVS.
+
+.. _easnfw_cloud_req_006_tc_001:
+
+EASNFW-CLOUD-REQ-006-TC-001: EASNFW-SENSOR debug event
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+#. Run ``debug_delivery_test sensor``.
+#. Poll ``debug_delivery_status`` until the event is acknowledged or the
+   configured readiness timeout expires.
+
+Expected Results
+""""""""""""""""
+
+#. The first command reports ``queued``.
+#. Before the timeout, the status reports ``match:1``, ``source:1``,
+   ``peer:1``, ``payload:1`` and ``peer_error:0``.
+
+.. _easnfw_cloud_req_006_tc_002:
+
+EASNFW-CLOUD-REQ-006-TC-002: EASNFW-CLOUD debug event
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+#. Run ``debug_delivery_test cloud``.
+#. Poll ``debug_delivery_status`` until the event is acknowledged or the
+   configured readiness timeout expires.
+
+Expected Results
+""""""""""""""""
+
+#. The first command reports ``queued``.
+#. Before the timeout, the status reports ``match:1``, ``source:2``,
+   ``peer:1``, ``payload:1`` and ``peer_error:0``.
+
+.. _easnfw_sensor_req_012_test_cases:
+
+EASNFW-SENSOR-REQ-012 Test Cases
+--------------------------------
+
+.. _easnfw_sensor_req_012_tc_001:
+
+EASNFW-SENSOR-REQ-012-TC-001: capture with UTC
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+With the microphone, environmental sensor, SD card, IFL, LTE-M and UTC
+available:
+
+Procedure
+"""""""""
+
+#. Reset EASNFW-SENSOR.
+#. Poll ``cloud_readiness_status`` until it reports ``ready``.
+#. Run ``periodic_capture_test``.
+
+Expected Results
+""""""""""""""""
+
+The command reports a positive UTC timestamp and a sample count equal to the
+reported sample rate multiplied by the configured track duration.
+
+.. _easnfw_sensor_req_007_test_cases:
+
+EASNFW-SENSOR-REQ-007 Test Cases
+--------------------------------
+
+.. _easnfw_sensor_req_007_tc_001:
+
+EASNFW-SENSOR-REQ-007-TC-001: capture disposable record
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+With the microphone, environmental sensor and SD card available:
+
+Procedure
+"""""""""
+
+#. Run ``record_capture_test``.
+
+Expected Results
+""""""""""""""""
+
+The command succeeds and reports a sample count equal to its sample rate.
+
+.. _easnfw_sensor_req_007_tc_002:
+
+EASNFW-SENSOR-REQ-007-TC-002: capture a configured track
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+With the microphone, environmental sensor and SD card available:
+
+Procedure
+"""""""""
+
+#. Run ``record_capture_test full``.
+
+Expected Results
+""""""""""""""""
+
+The command succeeds and reports a sample count equal to the sample rate
+multiplied by the configured duration.
+
+.. _easnfw_sensor_req_008_test_cases:
+
+EASNFW-SENSOR-REQ-008 Test Cases
+--------------------------------
+
+.. _easnfw_sensor_req_008_tc_001:
+
+EASNFW-SENSOR-REQ-008-TC-001: initial cloud readiness
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+With the IFL, modem and LTE-M service available:
+
+Procedure
+"""""""""
+
+#. Reset EASNFW-SENSOR.
+#. Poll ``cloud_readiness_status`` until it reports ``ready``.
+
+Expected Results
+""""""""""""""""
+
+The command reports ``ready`` after EASNFW-CLOUD registration and UTC
+readiness have been observed.
+
+.. _easnfw_sensor_req_009_test_cases:
+
+EASNFW-SENSOR-REQ-009 Test Cases
+--------------------------------
+
+.. _easnfw_sensor_req_009_tc_001:
+
+EASNFW-SENSOR-REQ-009-TC-001: stop acquisition through IFL
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+With the microphone, environmental sensor, SD card and IFL available:
+
+Procedure
+"""""""""
+
+#. Run ``acquisition_status``.
+#. Run ``peer_stop_test``.
+#. Run ``acquisition_status`` and ``record_capture_test``.
+#. Reset EASNFW-SENSOR and run ``acquisition_status``.
+
+Expected Results
+""""""""""""""""
+
+#. The first status is ``ready``.
+#. The peer stop test succeeds and reports ``verified``.
+#. The next status is ``stopped`` and the capture command fails.
+#. After reset, the status is ``ready``.
 
 EASNFW-CLOUD Requirement-based Test Cases
 =========================================
 
+.. _easnfw_cloud_req_002_test_cases:
 
+EASNFW-CLOUD-REQ-002 Test Cases
+-------------------------------
 
+.. _easnfw_cloud_req_002_tc_001:
+
+EASNFW-CLOUD-REQ-002-TC-001: connectivity status
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+#. Run ``cloud_status``
+
+Expected Results
+""""""""""""""""
+
+The command succeeds and reports a recognized registration state, a
+non-positive setup error, UTC validity and a UTC value. If UTC is invalid, the
+value is zero.
+
+.. _easnfw_cloud_req_002_tc_002:
+
+EASNFW-CLOUD-REQ-002-TC-002: LTE and UTC readiness
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+With an active LTE-M subscription and network coverage:
+
+Procedure
+"""""""""
+
+#. Run ``cloud_status`` periodically until LTE and UTC are ready or the
+   configured readiness timeout expires
+
+Expected Results
+""""""""""""""""
+
+The status reports registered LTE and a valid, positive UTC value before the
+timeout.
+
+.. _easnfw_cloud_req_005_test_cases:
+
+EASNFW-CLOUD-REQ-005 Test Cases
+-------------------------------
+
+.. _easnfw_cloud_req_005_tc_001:
+
+EASNFW-CLOUD-REQ-005-TC-001: simulated power-on delivery
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+With an active LTE-M subscription and network coverage, the mock does not
+create a cloud copy.
+
+Procedure
+"""""""""
+
+#. Run ``cloud_power_on_status`` periodically until the payload is acknowledged
+   or the configured readiness timeout expires.
+
+Expected Results
+""""""""""""""""
+
+The command reports state ``2`` before the timeout.

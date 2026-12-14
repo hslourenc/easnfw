@@ -76,6 +76,15 @@ used by requirements whose behavior differs between the components.
      - Both
      - Time to wait for the response to ``IFL_CMD_FW_INFO``, in milliseconds
      - ``500``
+   * - ``CONFIG_EASNFW_CONNECTIVITY_RETRY_SECONDS``
+     - EASNFW-CLOUD
+     - Delay between LTE setup retries and UTC update checks, in seconds
+     - ``60``
+   * - ``CONFIG_BOUNDED_RESET_MIN_INTERVAL``
+     - Both
+     - Minimum accumulated uptime for a subsequent recovery reset, in
+       milliseconds; see :ref:`easnfw_common_req_021`
+     - ``120000``
    * - ``CONFIG_IFL_RX_INTERCHUNK_TIMEOUT``
      - Both
      - Maximum time between two chunks of data received through the IFL UART
@@ -373,6 +382,14 @@ Constants and Enumerations
      - Both
      - ``0x02``: exchange firmware versions and reset reasons; see
        :ref:`ifl_wire_format`
+   * - ``IFL_CMD_CLOUD_STATUS``
+     - Both
+     - ``0x03``: retrieve EASNFW-CLOUD connectivity status; see
+       :ref:`easnfw_cloud_req_002`
+   * - ``IFL_CMD_DIAGNOSTIC_PUBLISH``
+     - Both
+     - ``0x07``: submit an EASNFW-SENSOR fatal-event message; see
+       :ref:`easnfw_cloud_req_006`
    * - ``IFL_CMD_VERIFICATION``
      - Both, verification images only
      - ``0xF0``: verification operations; see
@@ -509,6 +526,13 @@ contain the sender's information: a one-byte version length from 1 to 255, that
 many valid UTF-8 bytes containing the firmware version without a terminating
 NUL, and a four-byte Zephyr hardware-information reset-cause bitmask. Each
 payload length is exactly the version length plus five bytes.
+
+``IFL_CMD_CLOUD_STATUS`` has an empty request and a 15-byte response: a
+one-byte format version (``1``), one-byte registration state, one-byte UTC
+validity flag, a four-byte signed setup error and an eight-byte signed UTC
+timestamp in milliseconds. Multi-byte values are little-endian. When UTC is
+invalid, its timestamp is zero. State values are listed under ``cloud_status``
+in :doc:`verification`.
 
 This format uses COBS framing and extends the pre-refactor protocol with
 response frames, request IDs and ``IFL_CMD_FW_INFO``. Both firmwares must use

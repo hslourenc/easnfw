@@ -1,8 +1,10 @@
 #include "ifl.h"
 #include "ifl_tx_internal.h"
 #include "ifl_uart.h"
+#include "mock_delivery_protocol.h"
 
 #include "error_handling/error_handling.h"
+#include "error_handling/diagnostic_store.h"
 #include "objects/msgqueues.h"
 #include "objects/semaphores.h"
 #include "objects/threads.h"
@@ -89,6 +91,8 @@ static bool wait_response(struct ifl_tx_record *record,
 	k_timepoint_t deadline =
 		sys_timepoint_calc(K_MSEC(record->params.response_timeout_ms));
 	struct ifl_fw_info info;
+	struct cloud_connectivity_status cloud_status;
+	struct diagnostic_context context;
 	bool valid;
 
 	while (!sys_timepoint_expired(deadline)) {
@@ -98,6 +102,22 @@ static bool wait_response(struct ifl_tx_record *record,
 		}
 		valid = record->params.command == IFL_CMD_FW_INFO &&
 			ifl_fw_info_decode(reply.payload, reply.payload_len, &info) == 0;
+		if (record->params.command == IFL_CMD_CLOUD_STATUS) {
+			valid = ifl_cloud_status_decode(reply.payload, reply.payload_len,
+							&cloud_status) == 0;
+		}
+		if (record->params.command == IFL_CMD_STOP_ACQUISITION ||
+		    record->params.command == IFL_CMD_DIAGNOSTIC_PUBLISH) {
+			valid = reply.payload_len == 0;
+		}
+		if (record->params.command == IFL_CMD_DIAGNOSTIC_CONTEXT) {
+			valid = diagnostic_context_decode(reply.payload, reply.payload_len, &context) == 0;
+		}
+		if (record->params.command == IFL_CMD_MOCK_DELIVERY) {
+			valid = record->params.payload_len >= 1U &&
+				reply.payload_len == MOCK_DELIVERY_RESPONSE_SIZE &&
+				reply.payload[0] == record->payload[0] && reply.payload[5] <= 1U;
+		}
 #ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
 		if (record->params.command == IFL_CMD_VERIFICATION &&
 		    record->params.payload_len != 0) {
@@ -152,7 +172,12 @@ static void transmit(struct ifl_tx_record *record)
 			continue;
 		}
 		if (accepted &&
-		    (record->params.command == IFL_CMD_FW_INFO
+		    (record->params.command == IFL_CMD_FW_INFO ||
+		     record->params.command == IFL_CMD_CLOUD_STATUS ||
+		     record->params.command == IFL_CMD_STOP_ACQUISITION ||
+		     record->params.command == IFL_CMD_DIAGNOSTIC_CONTEXT ||
+		     record->params.command == IFL_CMD_DIAGNOSTIC_PUBLISH ||
+		     record->params.command == IFL_CMD_MOCK_DELIVERY
 #ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
 		     || record->params.command == IFL_CMD_VERIFICATION
 #endif

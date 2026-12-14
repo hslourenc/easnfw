@@ -7,11 +7,15 @@ transmit ecoacoustic data to a cloud platform.
 The Sphinx documentation under `docs/sphinx/source` is the authoritative
 project documentation. This README is a repository entry point and quick
 reference; consult the Sphinx [introduction](docs/sphinx/source/chapters/introduction.rst),
-[build and signing guide](docs/sphinx/source/chapters/building.rst),
+[development chapter](docs/sphinx/source/chapters/developing_easnfw.rst),
 [verification chapter](docs/sphinx/source/chapters/verification.rst),
-[Inter-FW Link protocol](docs/sphinx/source/chapters/interfw_link.rst), and
+[common requirements](docs/sphinx/source/chapters/easnfw_common_requirements.rst), and
 [open-items register](docs/sphinx/source/chapters/open_items.rst) for current
 details.
+
+> **Warning:** Cloud delivery is simulated. EASNFW-SENSOR may delete product
+> records after a simulated acknowledgment even though no cloud copy exists.
+> Verification images use disposable records instead.
 
 EASNFW is subdivided into two components:
 
@@ -19,7 +23,7 @@ EASNFW is subdivided into two components:
   responsible for interfacing with the system sensors, and for processing,
   storing and retrieving the acquired data.
 - **EASNFW-CLOUD** — runs on the nRF9151 SiP (nRF9151 SMA DK) and is
-  responsible for interfacing with the cloud over HTTP over LTE-M.
+  responsible for LTE-M connectivity and simulated cloud delivery.
 
 ## Repository layout
 
@@ -27,25 +31,26 @@ EASNFW is subdivided into two components:
   verification, and cloud-backend documentation
 - `docs/sphinx/build/html/` — locally generated documentation site
 - `fw/easnfw-sensor/app/` — nRF5340 Audio DK firmware, including acquisition,
-  processing, SD/NVS storage, inter-FW link, and HIL host CLI
+  processing, SD/NVS storage, and the inter-FW link
 - `fw/easnfw-cloud/app/` — nRF9151 DK firmware, including LTE-M/cloud-facing
   functionality
 - `fw/shared/` — protocol definitions shared by both firmware images
-- `tools/easnfwcli/` — Python CLI for the sensor verification shell
+- `tools/easnfwcli/` — EASNFW-CLI for EASNFW-SENSOR-SHELL
 - `tools/mic_testbed/` — known-good I2S microphone and SD-card capture example
 
 ## Building the documentation
 
-For the full and authoritative build instructions, see the
-[Building and Signing](docs/sphinx/source/chapters/building.rst) chapter.
 Requirements include Python packages from
-`env-cfg/docs-requirements.txt`, Java, and a PlantUML jar.
+`env-cfg/docs-requirements.txt`, Doxygen, Java, and a PlantUML jar referenced
+by `PLANTUML_JAR`.
 
 Quick build:
 
 ```sh
+python3 -m venv .venv
+source .venv/bin/activate
 python -m pip install -r env-cfg/docs-requirements.txt
-make -C docs/sphinx html
+bash build_docs.sh
 ```
 
 The output is written to `docs/sphinx/build/html`.
@@ -108,18 +113,18 @@ The output is written to `docs/sphinx/build/html`.
     and EASNFW-CLOUD with:
 
     ```
-    west build --pristine -b nrf9151dk/nrf9151/ns fw/easnfw-cloud/app --build-dir fw/easnfw-cloud/app/build
+    west build --sysbuild --pristine -b nrf9151dk/nrf9151/ns fw/easnfw-cloud/app --build-dir fw/easnfw-cloud/app/build
     ```
 
-    The CLOUD image uses the non-secure nRF9151 target because the LTE modem
+    EASNFW-CLOUD uses the non-secure nRF9151 target because the LTE modem
     library and network date-time service require non-secure execution.
 
-    The default image type is the development image. To build a different
-    image, create a Kconfig fragment and pass it using
-    `-DEXTRA_CONF_FILE=/path/relative/to/the/application/fragment.conf`; for
-    example, the sensor verification image uses `verif.conf` as described
-    below. SENSOR image choices are `PROD`, `DEV` (the default), `DBG`, and
-    `VERIF`.
+    EASNFW-SENSOR defaults to a development image; EASNFW-CLOUD defaults to a
+    non-verification image. To change the configuration, pass a Kconfig
+    fragment using `-DEXTRA_CONF_FILE=/path/relative/to/the/application/fragment.conf`.
+    For example, EASNFW-SENSOR and EASNFW-CLOUD verification images use
+    `verif.conf`. EASNFW-SENSOR image choices are `PROD`, `DEV` (the
+    default), `DBG`, and `VERIF`.
 
 Both applications enable MCUboot with ECDSA-P256 image verification and
 swap-based rollback. The SDK's development signing key is used by default;
@@ -132,23 +137,23 @@ west build --sysbuild --pristine -b nrf5340_audio_dk/nrf5340/cpuapp \
   -- -DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=/secure/path/easnfw-signing.pem
 ```
 
-The CLOUD build uses the same `SB_CONFIG_BOOT_SIGNATURE_KEY_FILE` override
-with its nRF9151 non-secure board target. The current SENSOR application
-confirms a candidate image at startup; CLOUD currently confirms after its local
-IFL initialization because its backend
-health contract is not yet defined. An unconfirmed candidate is eligible for
-MCUboot rollback on a subsequent reset; firmware does not initiate recovery
-resets automatically. See [Building and Signing](docs/sphinx/source/chapters/building.rst)
-for signing-key and artifact details. Network download, update authorization,
-and coordinated SENSOR/CLOUD rollout remain unimplemented; see the Sphinx
-[open-items register](docs/sphinx/source/chapters/open_items.rst).
+The EASNFW-CLOUD build uses the same `SB_CONFIG_BOOT_SIGNATURE_KEY_FILE`
+override with its nRF9151 non-secure board target. EASNFW-SENSOR confirms the
+running image after its local initialization succeeds; EASNFW-CLOUD confirms it
+after local initialization and LTE connection setup succeed. Neither waits for
+LTE registration or UTC. An unconfirmed candidate is eligible for MCUboot
+rollback on a subsequent reset; selected fatal errors can trigger bounded
+recovery resets. Initialization-failure rollback was verified on both boards
+using isolated candidates with forced startup failures. Automatic update
+discovery and download, update authorization, and coordinated rollout remain
+unimplemented.
 
-## Running sensor MCUboot test cases
+## Running EASNFW-SENSOR MCUboot test cases
 
-Install and run the CLI in an activated nRF Connect SDK environment (with
+Install and run EASNFW-CLI in an activated nRF Connect SDK environment (with
 `ZEPHYR_BASE` set, as the requirements file includes the SDK's MCUboot
-imgtool requirements), after identifying the SENSOR board's serial port and
-debug probe ID:
+imgtool requirements), after identifying the EASNFW-SENSOR board's serial port
+and debug probe ID:
 
 ```sh
 python -m pip install -r env-cfg/easnfwcli-requirements.txt
@@ -156,10 +161,10 @@ python -m pip install -e tools/easnfwcli
 easnfwcli --common-prep --port SENSOR_PORT --device-id SENSOR_SERIAL easnfw-common-req-001-tc-001
 ```
 
-TC-001 through TC-004 are supported for SENSOR. The first run builds and
+TC-001 through TC-004 are supported for EASNFW-SENSOR. The first run builds and
 flashes the common verification image; subsequent runs can omit
 `--common-prep`. Each case prepares its candidate by default. After each case,
-the CLI checks the running version and restores the retained verification
+EASNFW-CLI checks the running version and restores the retained verification
 image if the versions differ or the running version cannot be checked.
 See the [verification chapter](docs/sphinx/source/chapters/verification.rst)
 for dependencies, stage options, and restoration details.

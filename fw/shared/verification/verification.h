@@ -2,6 +2,7 @@
 #define EASNFW_VERIFICATION_H
 
 #include "ifl/ifl.h"
+#include "error_handling/diagnostic_message.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -9,6 +10,12 @@
 
 /** Size of a per-boot verification reset token. */
 #define VERIFICATION_RESET_TOKEN_SIZE 16U
+/** Length of a present simulated debug-delivery observation. */
+#define VERIFICATION_DEBUG_STATUS_SIZE 40U
+/** Length of a completed isolated fatal-diagnostic observation. */
+#define VERIFICATION_FATAL_STATUS_SIZE (2U + DIAGNOSTIC_MESSAGE_SIZE)
+/** Length of an isolated reset-fault observation. */
+#define VERIFICATION_RESET_FATAL_STATUS_SIZE (2U + VERIFICATION_RESET_TOKEN_SIZE + 5U)
 
 /** Operations provided by verification images over IFL. */
 enum verification_operation {
@@ -31,6 +38,19 @@ enum verification_operation {
 	VERIFICATION_DROP_RESPONSE_ALL = 17,
 	VERIFICATION_RX_DROP_ARM = 18,
 	VERIFICATION_RX_DROP_STATUS = 19,
+	VERIFICATION_NVS_STATUS = 20,
+	VERIFICATION_RESET_POLICY_TEST = 21,
+	VERIFICATION_PEER_STOP_TEST = 22,
+	VERIFICATION_DIAGNOSTIC_PEER = 23,
+	VERIFICATION_CLOUD_POWER_ON = 24,
+	VERIFICATION_DEBUG_INJECT = 25,
+	VERIFICATION_DEBUG_STATUS = 26,
+	VERIFICATION_FATAL_INJECT = 27,
+	VERIFICATION_FATAL_STATUS = 28,
+	VERIFICATION_FATAL_CLEAR = 29,
+	VERIFICATION_RESET_FATAL_INJECT = 30,
+	VERIFICATION_RESET_FATAL_STATUS = 31,
+	VERIFICATION_RESET_FATAL_CLEAR = 32,
 };
 
 /**

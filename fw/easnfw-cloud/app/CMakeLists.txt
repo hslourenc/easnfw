@@ -3,13 +3,28 @@ cmake_minimum_required(VERSION 3.20.0)
 find_package(Zephyr)
 project(EASNFW_CLOUD)
 
-target_include_directories(app PRIVATE ../../shared)
+target_include_directories(app PRIVATE ../../shared src)
 
 target_sources(app PRIVATE
 	src/main.c
+	src/connectivity.c
+	src/mock_delivery.c
+	src/mock_delivery_service.c
+	src/mock_payload.c
+	src/debug_payload.c
+	src/power_on.c
+	src/diagnostic_context.c
 	../../shared/error_handling/error_handling.c
+	../../shared/error_handling/diagnostic_store.c
+	../../shared/error_handling/diagnostic_message.c
+	../../shared/error_handling/diagnostic_query.c
+	../../shared/error_handling/error_policy.c
+	../../shared/error_handling/reset_history.c
+	../../shared/error_handling/reset_store.c
 	../../shared/error_handling/thread_error_handling.c
+	../../shared/nvs/nvs_store.c
 	../../shared/initialization/initialization.c
+	../../shared/initialization/power_on_payload.c
 	../../shared/fw_upgrade/fw_upgrade.c
 	../../shared/ifl/ifl.c
 	../../shared/ifl/ifl_uart.c

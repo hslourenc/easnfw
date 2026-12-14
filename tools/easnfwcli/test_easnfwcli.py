@@ -36,6 +36,57 @@ class FakeShell:
 
 
 class TestCases(unittest.TestCase):
+    def test_confirmation_cases_check_slot_and_version_after_reset(self):
+        image = b"image 1.2.3-mcubootreq001"
+        original = "0.1.0-official"
+        for index, case in enumerate(easnfwcli.CONFIRMATION_CASES):
+            with self.subTest(case=case):
+                shell = MagicMock()
+                failure = index % 2 == 0
+                target = "cloud" if index >= 2 else "sensor"
+                shell.version.side_effect = [
+                    original, easnfwcli.CANDIDATE_VERSION,
+                    original if failure else easnfwcli.CANDIDATE_VERSION,
+                ]
+
+                def command(value):
+                    if value == "sensors_status":
+                        return "ready"
+                    if value == "cloud_readiness_status":
+                        return "start_failed"
+                    if value == "cloud_status":
+                        return "state:6,error:-5"
+                    if value.startswith("fw_img_data") and failure:
+                        raise RuntimeError("shell command failed: fw_img_data")
+                    return None
+
+                shell.command.side_effect = command
+                easnfwcli.run_case(shell, case, image, easnfwcli.CANDIDATE_VERSION)
+                shell.command.assert_any_call(f"fw_img_data {target} 00000000 0")
+                self.assertEqual(shell.reset.call_count, 1 if target == "cloud" else 3)
+
+    def test_failed_startup_must_reject_secondary_slot_write(self):
+        shell = MagicMock()
+        shell.command.side_effect = ["ready", "start_failed", None]
+        with self.assertRaisesRegex(RuntimeError, "unconfirmed image allowed"):
+            easnfwcli.check_confirmation(shell, easnfwcli.CONFIRMATION_CASES[0],
+                                         "original", "candidate")
+
+    def test_not_started_does_not_prove_injected_failure(self):
+        shell = MagicMock()
+        shell.command.side_effect = ["ready", "not_started"]
+        with patch("easnfwcli.time.monotonic", side_effect=[0, 61]), \
+             self.assertRaisesRegex(TimeoutError, "startup failure was not observed"):
+            easnfwcli.check_confirmation(shell, easnfwcli.CONFIRMATION_CASES[0],
+                                         "original", "candidate")
+
+    def test_confirmed_candidate_must_survive_reset(self):
+        shell = MagicMock()
+        shell.version.return_value = "original"
+        with self.assertRaisesRegex(RuntimeError, "expected version candidate"):
+            easnfwcli.check_confirmation(shell, easnfwcli.CONFIRMATION_CASES[1],
+                                         "original", "candidate")
+
     def test_cloud_cases_use_remote_commands_and_expected_version(self):
         image = b"image 1.2.3-mcubootreq001"
         for index, case in enumerate(easnfwcli.CLOUD_CASES):
@@ -116,6 +167,234 @@ class TestCases(unittest.TestCase):
 
 
 class TestVerificationCases(unittest.TestCase):
+    def test_reset_fatal_requires_new_boot_and_clears_only_test_history(self):
+        for case, target in zip(verification_cases.RESET_FATAL_CASES, ("sensor", "cloud")):
+            with self.subTest(target=target):
+                shell = MagicMock(timeout=1)
+                shell.command.side_effect = [
+                    "init:1", f"phase:0,boot:{'a' * 32},count:0,value:0", "queued",
+                    f"phase:1,boot:{'b' * 32},count:1,value:18", "cleared",
+                ]
+                verification_cases.run(shell, case, "sensor-version", "cloud-version")
+                shell.command.assert_any_call(f"fatal_reset_test {target} clear")
+                if target == "sensor":
+                    shell.wait_sensor_reboot.assert_called_once_with()
+                else:
+                    shell.reset.assert_called_once_with()
+
+    def test_reset_fatal_preserves_preexisting_test_history(self):
+        shell = MagicMock(timeout=1)
+        shell.command.side_effect = ["init:1", f"phase:1,boot:{'a' * 32},count:1,value:18"]
+        with self.assertRaises(RuntimeError):
+            verification_cases.run(shell, verification_cases.RESET_FATAL_CASES[0],
+                                   "sensor-version", "cloud-version")
+        self.assertNotIn(unittest.mock.call("fatal_reset_test sensor clear"),
+                         shell.command.call_args_list)
+
+    def test_reset_fatal_uncertain_injection_is_not_cleared(self):
+        shell = MagicMock(timeout=1)
+        shell.command.side_effect = [
+            "init:1", f"phase:0,boot:{'a' * 32},count:0,value:0",
+            TimeoutError("lost response"),
+        ]
+        with self.assertRaisesRegex(RuntimeError, "injection outcome is unknown"):
+            verification_cases.run(shell, verification_cases.RESET_FATAL_CASES[0],
+                                   "sensor-version", "cloud-version")
+        self.assertNotIn(unittest.mock.call("fatal_reset_test sensor clear"),
+                         shell.command.call_args_list)
+
+    def test_reset_fatal_reports_injection_failure_and_cleans_up(self):
+        shell = MagicMock(timeout=1)
+        shell.command.side_effect = [
+            "init:1", f"phase:0,boot:{'a' * 32},count:0,value:0", "queued",
+            f"phase:3,boot:{'a' * 32},count:0,value:-5", "cleared",
+        ]
+        with self.assertRaisesRegex(RuntimeError, "reset-fatal injection failed"):
+            verification_cases.run(shell, verification_cases.RESET_FATAL_CASES[1],
+                                   "sensor-version", "cloud-version")
+        shell.command.assert_any_call("fatal_reset_test cloud clear")
+        shell.reset.assert_called_once_with()
+
+    def test_fatal_diagnostic_cleans_up_after_failure(self):
+        shell = MagicMock(timeout=1)
+        shell.command.side_effect = [
+            "ready", "ready", "ready", "ready", "queued",
+            "error:20,component:1,uptime_ms:10,stopped:0", "cleared",
+        ]
+        with self.assertRaisesRegex(RuntimeError, "snapshot acquisition stop"):
+            verification_cases.run(shell, verification_cases.FATAL_DIAGNOSTIC_CASES[0],
+                                   "sensor-version", "cloud-version")
+        shell.reset.assert_called_once_with()
+        shell.command.assert_any_call("fatal_test sensor clear")
+
+    def test_debug_delivery_checks_both_source_and_peer(self):
+        for case, source in zip(verification_cases.DEBUG_DELIVERY_CASES, ("sensor", "cloud")):
+            with self.subTest(case=case):
+                shell = MagicMock(timeout=1)
+                shell.command.side_effect = [
+                    "init:1", "ready", "ready", "queued", "match:0",
+                    f"match:1,source:{1 if source == 'sensor' else 2},peer:1,payload:1,peer_error:0",
+                ]
+                with patch("verification_cases.time.sleep"):
+                    verification_cases.run(shell, case, "sensor-version", "cloud-version")
+                shell.command.assert_any_call(f"debug_delivery_test {source}")
+
+    def test_debug_delivery_rejects_partial_peer(self):
+        shell = MagicMock(timeout=1)
+        shell.command.side_effect = [
+            "init:1", "ready", "ready", "queued",
+            "match:1,source:2,peer:0,payload:1,peer_error:-110",
+        ]
+        with patch("verification_cases.time.sleep"), self.assertRaises(RuntimeError):
+            verification_cases.run(shell, verification_cases.DEBUG_DELIVERY_CASES[1],
+                                   "sensor-version", "cloud-version")
+
+    def test_cloud_diagnostic_waits_for_local_ifl(self):
+        shell = MagicMock(timeout=1)
+        shell.command.side_effect = [
+            "init:0", "init:1", "component:2,state:3,error:0,utc_valid:1,status_error:0",
+        ]
+        with patch("verification_cases.time.sleep"):
+            verification_cases.run(shell, verification_cases.DIAGNOSTIC_CONTEXT_CASES[1],
+                                   "sensor-version", "cloud-version")
+        self.assertEqual(shell.command.call_args_list, [
+            unittest.mock.call("ifl_status sensor"),
+            unittest.mock.call("ifl_status sensor"),
+            unittest.mock.call("diagnostic_context cloud"),
+        ])
+
+    def test_diagnostic_context_case_rejects_invalid_status(self):
+        shell = MagicMock(timeout=1)
+        shell.command.side_effect = ["init:1", "component:2,state:99,error:0,utc_valid:0,status_error:0"]
+        with self.assertRaisesRegex(RuntimeError, "invalid connectivity status"):
+            verification_cases.run(shell, verification_cases.DIAGNOSTIC_CONTEXT_CASES[1],
+                                   "sensor-version", "cloud-version")
+
+    def test_peer_stop_case_rejects_successful_capture_after_stop(self):
+        shell = MagicMock(timeout=1)
+        shell.command.side_effect = ["ready", "ready", "ready", "verified", "stopped",
+                                     "samples:48000,rate:48000,duration:1"]
+        with self.assertRaisesRegex(RuntimeError, "capture succeeded after peer stop"):
+            verification_cases.run(shell, verification_cases.SENSOR_PEER_STOP_CASE,
+                                   "sensor-version", "cloud-version")
+        shell.reset.assert_called_once_with()
+
+    def test_peer_stop_case_resets_after_failed_request(self):
+        shell = MagicMock(timeout=1)
+        shell.command.side_effect = ["ready", "ready", "ready",
+                                     RuntimeError("shell command failed: peer_stop_test")]
+        with self.assertRaisesRegex(RuntimeError, "shell command failed: peer_stop_test"):
+            verification_cases.run(shell, verification_cases.SENSOR_PEER_STOP_CASE,
+                                   "sensor-version", "cloud-version")
+        shell.reset.assert_called_once_with()
+
+    def test_record_case_checks_result(self):
+        shell = MagicMock(timeout=1)
+        shell.command.side_effect = ["ready", "unexpected"]
+        with self.assertRaisesRegex(RuntimeError, "record storage test"):
+            verification_cases.run(shell, verification_cases.SENSOR_RECORD_CASE,
+                                   "sensor-version", "cloud-version")
+
+    def test_delivery_waits_for_registration_and_checks_result(self):
+        shell = MagicMock(timeout=1)
+        shell.command.side_effect = ["ready", "state:2", "state:3", "verified"]
+        with patch("verification_cases.time.sleep"):
+            verification_cases.run(shell, verification_cases.SENSOR_DELIVERY_CASE,
+                                   "sensor-version", "cloud-version")
+        self.assertEqual(shell.command.call_args_list, [
+            unittest.mock.call("mass_storage_status"),
+            unittest.mock.call("cloud_status"),
+            unittest.mock.call("cloud_status"),
+            unittest.mock.call("record_delivery_test"),
+        ])
+
+    def test_delivery_rejects_bad_connectivity(self):
+        shell = MagicMock(timeout=1)
+        shell.command.side_effect = ["ready", "state:7"]
+        with self.assertRaisesRegex(RuntimeError, "invalid cloud connectivity status"):
+            verification_cases.run(shell, verification_cases.SENSOR_DELIVERY_CASE,
+                                   "sensor-version", "cloud-version")
+
+    def test_cloud_power_on_waits_for_simulated_acknowledgment(self):
+        shell = MagicMock(timeout=1)
+        shell.command.side_effect = ["init:1", "state:1", "state:2"]
+        with patch("verification_cases.time.sleep"):
+            verification_cases.run(shell, verification_cases.CLOUD_POWER_ON_CASE,
+                                   "sensor-version", "cloud-version")
+        self.assertEqual(shell.command.call_args_list, [
+            unittest.mock.call("ifl_status sensor"),
+            unittest.mock.call("cloud_power_on_status"),
+            unittest.mock.call("cloud_power_on_status"),
+        ])
+
+    def test_sensor_power_on_waits_for_simulated_acknowledgment(self):
+        shell = MagicMock(timeout=1)
+        shell.command.side_effect = ["state:0", "state:1", "state:2"]
+        with patch("verification_cases.time.sleep"):
+            verification_cases.run(shell, verification_cases.SENSOR_POWER_ON_CASE,
+                                   "sensor-version", "cloud-version")
+        self.assertEqual(shell.command.call_count, 3)
+        shell.command.side_effect = ["state:3"]
+        with self.assertRaisesRegex(RuntimeError, "invalid power-on state"):
+            verification_cases.run(shell, verification_cases.SENSOR_POWER_ON_CASE,
+                                   "sensor-version", "cloud-version")
+
+    def test_capture_case_checks_duration(self):
+        shell = MagicMock(timeout=1)
+        shell.command.side_effect = ["ready", "ready", "samples:47999,rate:48000,duration:1"]
+        with self.assertRaisesRegex(RuntimeError, "invalid capture"):
+            verification_cases.run(shell, verification_cases.SENSOR_CAPTURE_CASE,
+                                   "sensor-version", "cloud-version")
+
+    def test_periodic_capture_rejects_missing_utc(self):
+        shell = MagicMock(timeout=1)
+        shell.command.side_effect = [
+            "ready", "ready", "ready", "utc_ms:0,samples:48000,rate:48000,duration:1",
+        ]
+        with self.assertRaisesRegex(RuntimeError, "invalid periodic capture"):
+            verification_cases.run(shell, verification_cases.SENSOR_PERIODIC_CASE,
+                                   "sensor-version", "cloud-version")
+
+    def test_audio_case_rejects_silence(self):
+        shell = MagicMock(timeout=1)
+        shell.command.side_effect = ["ready", "samples:1536,expected:1536,peak:0"]
+        with self.assertRaisesRegex(RuntimeError, "silent microphone"):
+            verification_cases.run(shell, verification_cases.SENSOR_AUDIO_CASE,
+                                   "sensor-version", "cloud-version")
+
+    def test_environment_case_rejects_invalid_humidity(self):
+        shell = MagicMock(timeout=1)
+        shell.command.side_effect = [
+            "ready",
+            "temperature_mc:23000,pressure_pa:101325,humidity_mpct:100001,gas_ohms:10000",
+        ]
+        with self.assertRaisesRegex(RuntimeError, "environmental sample outside"):
+            verification_cases.run(shell, verification_cases.SENSOR_ENVIRONMENT_CASE,
+                                   "sensor-version", "cloud-version")
+
+    def test_storage_case_waits_for_initialization(self):
+        shell = MagicMock(timeout=1)
+        shell.command.side_effect = ["pending", "ready"]
+        with patch("verification_cases.time.sleep"):
+            verification_cases.run(shell, verification_cases.SENSOR_STORAGE_CASE,
+                                   "sensor-version", "cloud-version")
+        self.assertEqual(shell.command.call_count, 2)
+
+    def test_storage_case_times_out_while_pending(self):
+        shell = MagicMock(timeout=1)
+        shell.command.return_value = "pending"
+        with patch("verification_cases.time.monotonic", side_effect=[0, 1]):
+            with self.assertRaisesRegex(TimeoutError, "mass storage initialization"):
+                verification_cases.run(shell, verification_cases.SENSOR_STORAGE_CASE,
+                                       "sensor-version", "cloud-version")
+
+    def test_storage_case_rejects_unexpected_status(self):
+        shell = MagicMock(timeout=1)
+        shell.command.return_value = "unavailable"
+        with self.assertRaisesRegex(RuntimeError, "mass storage status"):
+            verification_cases.run(shell, verification_cases.SENSOR_STORAGE_CASE,
+                                   "sensor-version", "cloud-version")
+
     def test_all_documented_diagnostic_cases_execute(self):
         class SimulatedShell:
             timeout = 1
@@ -123,10 +402,17 @@ class TestVerificationCases(unittest.TestCase):
             def __init__(self):
                 self.order = {"sensor": 1, "cloud": 1}
                 self.traffic = 1
+                self.stopped = False
+                self.debug_source = None
+                self.reset_fatal_injected = False
 
             def reset(self):
                 self.order["sensor"] += 1
                 self.order["cloud"] += 1
+                self.stopped = False
+
+            def wait_sensor_reboot(self):
+                pass
 
             def version(self, target):
                 if target != "cloud":
@@ -152,8 +438,64 @@ class TestVerificationCases(unittest.TestCase):
                     self.order["sensor"] += 1
                 elif parts[0] == "ifl_uart_buffers":
                     return f"given:{self.traffic},released:{self.traffic},reused:{self.traffic}"
-                elif parts[0] == "error_handling_status":
+                elif parts[0] in ("error_handling_status", "nvs_status",
+                                   "mass_storage_status", "sensors_status"):
                     return "ready"
+                elif parts[0] == "cloud_status":
+                    return "state:3,error:0,utc_valid:1,utc_ms:1700000000000"
+                elif parts[0] == "cloud_readiness_status":
+                    return "ready"
+                elif parts[0] in ("cloud_power_on_status", "sensor_power_on_status"):
+                    return "state:2"
+                elif parts[0] == "environment_sample":
+                    return "temperature_mc:23000,pressure_pa:101325,humidity_mpct:45000,gas_ohms:10000"
+                elif parts[0] == "audio_sample":
+                    return "samples:1536,expected:1536,peak:321"
+                elif parts[0] in ("record_storage_test", "record_delivery_test"):
+                    return "verified"
+                elif parts[0] == "reset_policy_test":
+                    return "verified"
+                elif parts[0] == "debug_delivery_test":
+                    self.debug_source = 1 if parts[1] == "sensor" else 2
+                    return "queued"
+                elif parts[0] == "debug_delivery_status":
+                    return f"match:1,source:{self.debug_source},peer:1,payload:1,peer_error:0"
+                elif parts[0] == "fatal_test":
+                    if parts[2] == "inject":
+                        self.stopped = True
+                        return "queued"
+                    if parts[2] == "clear":
+                        return "cleared"
+                    component = 1 if parts[1] == "sensor" else 2
+                    return f"error:20,component:{component},uptime_ms:10,stopped:1"
+                elif parts[0] == "fatal_reset_test":
+                    if parts[2] == "inject":
+                        self.reset_fatal_injected = True
+                        return "queued"
+                    if parts[2] == "clear":
+                        return "cleared"
+                    if self.reset_fatal_injected:
+                        return f"phase:1,boot:{'b' * 32},count:1,value:18"
+                    return f"phase:0,boot:{'a' * 32},count:0,value:0"
+                elif parts[0] == "fatal_delivery_status":
+                    return "match:1,peer:1,persist_error:0,peer_error:0"
+                elif parts[0] == "diagnostic_context":
+                    if parts[1] in ("sensor", "peer-sensor"):
+                        return "component:1,storage:1,sensors:1,cloud_readiness:1,stopped:0"
+                    return "component:2,state:3,error:0,utc_valid:1,status_error:0"
+                elif parts[0] == "peer_stop_test":
+                    self.stopped = True
+                    return "verified"
+                elif parts[0] == "acquisition_status":
+                    return "stopped" if self.stopped else "ready"
+                elif parts[0] == "record_capture_test":
+                    if self.stopped:
+                        raise RuntimeError("shell command failed: record_capture_test")
+                    if len(parts) == 2:
+                        return "samples:2880000,rate:48000,duration:60"
+                    return "samples:48000,rate:48000,duration:1"
+                elif parts[0] == "periodic_capture_test":
+                    return "utc_ms:1700000000000,samples:2880000,rate:48000,duration:60"
                 elif parts[0] != "ifl_uart_event":
                     raise AssertionError(command)
                 return None
@@ -161,7 +503,7 @@ class TestVerificationCases(unittest.TestCase):
         for case in verification_cases.CASES:
             with self.subTest(case=case):
                 shell = SimulatedShell()
-                with patch("verification_cases.pin_reset",
+                with patch("verification_cases.time.sleep"), patch("verification_cases.pin_reset",
                            side_effect=lambda _: shell.order.__setitem__(
                                "sensor", shell.order["sensor"] + 1)):
                     verification_cases.run(shell, case, "sensor-version", "cloud-version", "probe")
@@ -222,6 +564,36 @@ class TestVerificationCases(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(RuntimeError):
                 verification_cases.fields(value)
 
+    def test_cloud_readiness_waits_for_registration_and_utc(self):
+        shell = MagicMock(timeout=1)
+        shell.command.side_effect = [
+            "state:2,error:0,utc_valid:0,utc_ms:0",
+            "state:3,error:0,utc_valid:0,utc_ms:0",
+            "state:3,error:0,utc_valid:1,utc_ms:1700000000000",
+        ]
+        with patch("verification_cases.time.sleep"):
+            verification_cases.run(shell, verification_cases.CLOUD_STATUS_CASES[1],
+                                   "sensor", "cloud")
+        self.assertEqual(shell.command.call_count, 3)
+
+    def test_sensor_cloud_readiness_waits_and_rejects_invalid_state(self):
+        shell = MagicMock(timeout=1)
+        shell.command.side_effect = ["ready", "ready", "not_started", "waiting", "ready"]
+        with patch("verification_cases.time.sleep"):
+            verification_cases.run(shell, verification_cases.SENSOR_CLOUD_READINESS_CASE,
+                                   "sensor", "cloud")
+        shell.command.side_effect = ["ready", "ready", "invalid"]
+        with self.assertRaisesRegex(RuntimeError, "invalid cloud readiness"):
+            verification_cases.run(shell, verification_cases.SENSOR_CLOUD_READINESS_CASE,
+                                   "sensor", "cloud")
+
+    def test_cloud_readiness_rejects_malformed_status(self):
+        shell = MagicMock(timeout=1)
+        shell.command.return_value = "state:3,error:0,utc_valid:0,utc_ms:1"
+        with self.assertRaisesRegex(RuntimeError, "invalid cloud UTC status"):
+            verification_cases.run(shell, verification_cases.CLOUD_STATUS_CASES[0],
+                                   "sensor", "cloud")
+
     def test_fault_checks_require_retry_and_reported_loss(self):
         shell = MagicMock(timeout=1)
         shell.command.return_value = (
@@ -281,8 +653,76 @@ class TestVerificationCases(unittest.TestCase):
             self.assertEqual(report["result"], "failed")
             self.assertEqual(report["post_execution"], "passed")
 
+    def test_sensor_case_with_second_index_checks_sensor_version(self):
+        with tempfile.TemporaryDirectory() as output, \
+             patch("easnfwcli.RUNS", Path(output)), \
+             patch("easnfwcli.select_port", return_value="/dev/test"), \
+             patch("easnfwcli.serial.Serial"), \
+             patch("easnfwcli.Shell") as shell_class, \
+             patch("easnfwcli.common_prepare.baseline_version", return_value="0.1.0-official"), \
+             patch("easnfwcli.common_prepare.baseline_cloud_version",
+                   return_value="0.1.0-official"), \
+             patch("verification_cases.run"):
+            shell_class.return_value.version.return_value = "0.1.0-official"
+            self.assertEqual(easnfwcli.main([
+                verification_cases.SENSOR_FULL_CAPTURE_CASE, "--port", "/dev/test",
+            ]), 0)
+            shell_class.return_value.version.assert_called_once_with("sensor")
+
+    def test_diagnostic_case_checks_the_tested_firmware_version(self):
+        for case, target in zip(verification_cases.DIAGNOSTIC_CONTEXT_CASES,
+                                ("sensor", "cloud", "sensor")):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as output, \
+                 patch("easnfwcli.RUNS", Path(output)), \
+                 patch("easnfwcli.select_port", return_value="/dev/test"), \
+                 patch("easnfwcli.serial.Serial"), \
+                 patch("easnfwcli.Shell") as shell_class, \
+                 patch("easnfwcli.common_prepare.baseline_version",
+                       return_value="0.1.0-official"), \
+                 patch("easnfwcli.common_prepare.baseline_cloud_version",
+                       return_value="0.1.0-official"), \
+                 patch("verification_cases.run"):
+                shell_class.return_value.version.return_value = "0.1.0-official"
+                self.assertEqual(easnfwcli.main([case, "--port", "/dev/test"]), 0)
+                shell_class.return_value.version.assert_called_once_with(target)
+
+    def test_delivery_case_checks_both_firmware_versions(self):
+        with tempfile.TemporaryDirectory() as output, \
+             patch("easnfwcli.RUNS", Path(output)), \
+             patch("easnfwcli.select_port", return_value="/dev/test"), \
+             patch("easnfwcli.serial.Serial"), \
+             patch("easnfwcli.Shell") as shell_class, \
+             patch("easnfwcli.common_prepare.baseline_version", return_value="0.1.0-official"), \
+             patch("easnfwcli.common_prepare.baseline_cloud_version",
+                   return_value="0.1.0-official"), \
+             patch("verification_cases.run"):
+            shell_class.return_value.version.return_value = "0.1.0-official"
+            self.assertEqual(easnfwcli.main([
+                verification_cases.SENSOR_DELIVERY_CASE, "--port", "/dev/test",
+            ]), 0)
+            self.assertEqual(shell_class.return_value.version.call_args_list, [
+                unittest.mock.call("sensor"), unittest.mock.call("cloud"),
+            ])
+
 
 class TestProtocol(unittest.TestCase):
+    def test_sync_retries_if_first_prompt_is_lost(self):
+        class Port:
+            in_waiting = 0
+
+            def __init__(self):
+                self.attempts = 0
+
+            def write(self, data):
+                self.attempts += 1
+
+            def read(self, size):
+                return easnfwcli.PROMPT if self.attempts >= 2 else b""
+
+        port = Port()
+        easnfwcli.Shell(port, timeout=1.5).sync()
+        self.assertEqual(port.attempts, 2)
+
     def test_logs_commands_responses_and_split_events_without_console_output(self):
         class Port:
             in_waiting = 256
@@ -348,14 +788,40 @@ class TestProtocol(unittest.TestCase):
             easnfwcli.Shell(Port()).command("fw_upgrade sensor")
 
     def test_reset_waits_for_event_before_prompt(self):
-        shell = easnfwcli.Shell(None)
-        with patch.object(shell, "command") as command, \
-             patch.object(shell, "_wait") as wait, \
-             patch.object(shell, "sync") as sync:
-            shell.reset()
-        command.assert_called_once_with("reset sensor", wait_prompt=False)
-        self.assertIsNotNone(wait.call_args.args[0].search(easnfwcli.RESET_EVENT))
-        sync.assert_called_once()
+        class Port:
+            in_waiting = 256
+
+            def __init__(self, early_boots):
+                self.early_boots = early_boots
+                self.pending = b""
+                self.resets = 0
+
+            def write(self, data):
+                if data == b"reset sensor\r":
+                    self.resets += 1
+                    if self.resets <= self.early_boots:
+                        self.pending += easnfwcli.RESET_EVENT
+                    else:
+                        self.pending += (b"EASNFW-CLI:RSP:BEGIN CMD=reset STATUS=0 "
+                                         b"EASNFW-CLI:RSP:END\r\n" +
+                                         easnfwcli.RESET_EVENT)
+                else:
+                    self.pending += easnfwcli.PROMPT
+
+            def read(self, size):
+                data, self.pending = self.pending[:size], self.pending[size:]
+                return data
+
+        for early_boots in (0, 1):
+            port = Port(early_boots)
+            with patch("sys.stderr", new_callable=io.StringIO):
+                easnfwcli.Shell(port).reset()
+            self.assertEqual(port.resets, early_boots + 1)
+
+        port = Port(3)
+        with patch("sys.stderr", new_callable=io.StringIO), \
+             self.assertRaisesRegex(RuntimeError, "before every reset response"):
+            easnfwcli.Shell(port).reset()
 
 
 class TestMain(unittest.TestCase):
@@ -383,6 +849,21 @@ class TestMain(unittest.TestCase):
         with patch("easnfwcli.run_single", return_value=(0, None, {})) as run:
             self.assertEqual(easnfwcli.main([easnfwcli.CLOUD_CASES[0]]), 0)
         self.assertEqual(run.call_args.args[0].timeout, 120)
+
+    def test_confirmation_case_prepares_selected_candidate(self):
+        for index, case in enumerate(easnfwcli.CONFIRMATION_CASES):
+            with self.subTest(case=case), \
+                 patch("easnfwcli.Path.read_bytes", return_value=b"image"), \
+                 patch("easnfwcli.select_port", return_value="/dev/test"), \
+                 patch("easnfwcli.serial.Serial"), patch("easnfwcli.Shell"), \
+                 patch("easnfwcli.run_case"), \
+                 patch("easnfwcli.candidate.prepare") as prepare:
+                result = easnfwcli.main(["--skip-post", case])
+                self.assertEqual(result, 0)
+                self.assertEqual(prepare.call_args.args[0],
+                                 "startup-failure" if index % 2 == 0 else "valid")
+                self.assertEqual(prepare.call_args.kwargs["component"],
+                                 "cloud" if index >= 2 else "sensor")
 
     def test_cloud_suite_runs_valid_case_last(self):
         with patch("easnfwcli.Path.read_bytes", return_value=b"image"), \
@@ -800,6 +1281,43 @@ class TestMain(unittest.TestCase):
 
 
 class TestPreparation(unittest.TestCase):
+    def test_startup_failure_candidates_enable_only_the_selected_fault(self):
+        for component, symbol in (
+                ("sensor", "EASNFW_VERIF_FAIL_READINESS_START"),
+                ("cloud", "EASNFW_VERIF_FAIL_MODEM_INIT")):
+            with self.subTest(component=component), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                baseline = root / "baseline"
+                config = baseline / "app/zephyr/.config"
+                config.parent.mkdir(parents=True)
+                key = root / "baseline.pem"
+                key.touch()
+                config.write_text(f'CONFIG_MCUBOOT_SIGNATURE_KEY_FILE="{key}"\n')
+                imgtool = root / "bootloader/mcuboot/scripts/imgtool.py"
+                imgtool.parent.mkdir(parents=True)
+                imgtool.touch()
+
+                def build(*args, **kwargs):
+                    source = Path(args[args.index("-b") + 2])
+                    self.assertEqual((source / "startup-failure.conf").read_text(),
+                                     f"CONFIG_{symbol}=y\n")
+                    self.assertIn("-DEXTRA_CONF_FILE=verif.conf;startup-failure.conf", args)
+                    signed = Path(args[args.index("-d") + 1]) / "app/zephyr/zephyr.signed.bin"
+                    signed.parent.mkdir(parents=True)
+                    header = struct.pack("<IIHHIIBBHII", 0x96F3B83D, 0x50000, 0x200,
+                                         0, 0, 0x100, 1, 2, 3, 4, 0)
+                    signed.write_bytes(header + candidate.VERSION.encode("ascii"))
+
+                with patch.object(common_prepare, "BUILD", baseline), \
+                     patch.object(common_prepare, "CLOUD_BUILD", baseline), \
+                     patch.object(common_prepare, "baseline_version"), \
+                     patch.object(common_prepare, "baseline_cloud_version"), \
+                     patch.object(common_prepare, "workspace", return_value=root), \
+                     patch.object(common_prepare, "west", side_effect=build):
+                    candidate.prepare("startup-failure", root / "output.bin",
+                                      candidate.VERSION, component=component)
+                self.assertTrue((root / "output.bin").is_file())
+
     def test_cloud_candidate_signs_combined_image_with_padding(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

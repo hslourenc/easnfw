@@ -1,6 +1,17 @@
+#include "acquisition.h"
+#include "cloud_readiness.h"
+#include "error_handling/diagnostic_store.h"
+#include "error_handling/diagnostic_message.h"
+#include "error_handling/error_handling.h"
 #include "fw_upgrade/fw_upgrade.h"
 #include "initialization/initialization.h"
 #include "ifl/ifl_uart.h"
+#include "mass_storage.h"
+#include "periodic_acquisition.h"
+#include "sensor_power_on.h"
+#include "record_delivery.h"
+#include "record_store.h"
+#include "sensors.h"
 #include "verification/upload.h"
 #include "verification/verification.h"
 
@@ -12,11 +23,12 @@
 #include <zephyr/random/random.h>
 #include <zephyr/shell/shell.h>
 #include <zephyr/sys/reboot.h>
+#include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/util.h>
 
 LOG_MODULE_REGISTER(easnfw_verif_shell, LOG_LEVEL_INF);
 
-/** Allow the peer's injected request to exhaust its configured TX timeouts. */
+/** Allow peer-initiated verification requests to exhaust their TX timeouts. */
 #define VERIFICATION_FAULT_TIMEOUT_MS \
 	(CONFIG_IFL_TX_SYNC_MUTEX_TIMEOUT + CONFIG_IFL_TX_MSG_HANDLE_START_TIMEOUT + \
 	 CONFIG_IFL_CMD_FW_INFO_MAX_ATTEMPTS * \
@@ -32,6 +44,15 @@ static uint8_t cloud_upload_boot[VERIFICATION_RESET_TOKEN_SIZE];
 static uint8_t cloud_upload_previous[VERIFICATION_RESET_TOKEN_SIZE];
 static uint8_t cloud_upload_session[VERIFICATION_RESET_TOKEN_SIZE];
 static bool cloud_upload_active;
+static int16_t verification_audio[CONFIG_EASNFW_AUDIO_SAMPLES_PER_BLOCK];
+static uint8_t debug_test_id[DIAGNOSTIC_MESSAGE_ID_SIZE];
+static bool debug_test_active;
+static uint8_t fatal_previous_id[DIAGNOSTIC_MESSAGE_ID_SIZE];
+static bool fatal_previous_valid;
+static bool fatal_test_active;
+static enum diagnostic_component fatal_test_component;
+static struct error_diagnostic fatal_test_snapshot;
+static bool fatal_snapshot_ready;
 
 /**
  * @brief Retrieve a verification-only response from EASNFW-CLOUD.
@@ -44,14 +65,20 @@ static int cloud_verification_request(const uint8_t *request, size_t request_len
 {
 	bool fault = request[0] >= VERIFICATION_DROP_ACK_ONCE &&
 		     request[0] <= VERIFICATION_DROP_RESPONSE_ALL;
+	bool fatal_mutation = request[0] == VERIFICATION_FATAL_INJECT ||
+			      request[0] == VERIFICATION_FATAL_CLEAR ||
+			      request[0] == VERIFICATION_RESET_FATAL_INJECT ||
+			      request[0] == VERIFICATION_RESET_FATAL_CLEAR;
+	bool nested = fault || request[0] == VERIFICATION_PEER_STOP_TEST ||
+		      request[0] == VERIFICATION_DIAGNOSTIC_PEER || fatal_mutation;
 	const struct ifl_tx_params params = {
 		.command = IFL_CMD_VERIFICATION,
 		.payload = request,
 		.payload_len = request_len,
-		.max_attempts = fault ? 1 : CONFIG_IFL_CMD_FW_INFO_MAX_ATTEMPTS,
+		.max_attempts = fault || fatal_mutation ? 1 : CONFIG_IFL_CMD_FW_INFO_MAX_ATTEMPTS,
 		.wait_for_response = true,
 		.response_timeout_ms = CONFIG_IFL_CMD_FW_INFO_RESPONSE_TIMEOUT,
-		.verification_ack_timeout_ms = fault ? VERIFICATION_FAULT_TIMEOUT_MS : 0,
+		.verification_ack_timeout_ms = nested ? VERIFICATION_FAULT_TIMEOUT_MS : 0,
 	};
 
 	if (ifl_transmit_sync(&params, &shell_tx_result) != IFL_TX_REQ_STATUS_SUCCESS ||
@@ -330,6 +357,875 @@ static int error_handling_status(const struct shell *shell, size_t argc, char **
 	return respond(shell, "error_handling_status", 0, "ready");
 }
 
+/** @brief Report the fatal error latched in this EASNFW-SENSOR boot. */
+static int fatal_status(const struct shell *shell, size_t argc, char **argv)
+{
+	enum easnfw_error error;
+	char data[24];
+	int err;
+
+	ARG_UNUSED(argv);
+	if (argc != 1) {
+		return respond(shell, "fatal_status", -EINVAL, NULL);
+	}
+	err = error_handling_fatal_get(&error);
+	if (err == -ENOENT) {
+		return respond(shell, "fatal_status", 0, "none");
+	}
+	if (err != 0) {
+		return respond(shell, "fatal_status", err, NULL);
+	}
+	snprintk(data, sizeof(data), "error:%d", (int)error);
+	return respond(shell, "fatal_status", 0, data);
+}
+
+/** @brief Report the last validated local fatal diagnostic snapshot. */
+static int diagnostic_status(const struct shell *shell, size_t argc, char **argv)
+{
+	struct error_diagnostic diagnostic;
+	char data[192];
+	int err;
+
+	ARG_UNUSED(argv);
+	if (argc != 1) {
+		return respond(shell, "diagnostic_status", -EINVAL, NULL);
+	}
+	err = diagnostic_store_read(&diagnostic);
+	if (err == -ENOENT) {
+		return respond(shell, "diagnostic_status", 0, "none");
+	}
+	if (err != 0) {
+		return respond(shell, "diagnostic_status", err, NULL);
+	}
+	if (diagnostic.context.component == DIAGNOSTIC_COMPONENT_SENSOR) {
+		snprintk(data, sizeof(data),
+			 "error:%d,uptime_ms:%llu,ifl:%d,component:%d,storage:%u,sensors:%u,"
+			 "cloud_readiness:%u,stopped:%u",
+			 (int)diagnostic.error, (unsigned long long)diagnostic.uptime_ms,
+			 (int)diagnostic.ifl_status, (int)diagnostic.context.component,
+			 diagnostic.context.sensor.mass_storage_state,
+			 diagnostic.context.sensor.sensors_state,
+			 diagnostic.context.sensor.cloud_readiness_state,
+			 diagnostic.context.sensor.acquisition_stopped);
+	} else {
+		snprintk(data, sizeof(data), "error:%d,uptime_ms:%llu,ifl:%d,component:%d",
+			 (int)diagnostic.error, (unsigned long long)diagnostic.uptime_ms,
+			 (int)diagnostic.ifl_status, (int)diagnostic.context.component);
+	}
+	return respond(shell, "diagnostic_status", 0, data);
+}
+
+/** @brief Report current local or peer state used in fatal diagnostics. */
+static int diagnostic_context(const struct shell *shell, size_t argc, char **argv)
+{
+	struct diagnostic_context context = {0};
+	char data[160];
+
+	if (argc != 2) {
+		return respond(shell, "diagnostic_context", -EINVAL, NULL);
+	}
+	if (strcmp(argv[1], "sensor") == 0 || strcmp(argv[1], "peer-sensor") == 0) {
+		if (strcmp(argv[1], "sensor") == 0) {
+			diagnostic_context_get(&context);
+		} else if (cloud_verification(VERIFICATION_DIAGNOSTIC_PEER) != 0 ||
+			   diagnostic_context_decode(shell_tx_result.response + 1,
+						     shell_tx_result.response_len - 1,
+						     &context) != 0) {
+			return respond(shell, "diagnostic_context", -EIO, NULL);
+		}
+		if (context.component != DIAGNOSTIC_COMPONENT_SENSOR) {
+			return respond(shell, "diagnostic_context", -EIO, NULL);
+		}
+		snprintk(data, sizeof(data), "component:%d,storage:%u,sensors:%u,"
+			 "cloud_readiness:%u,stopped:%u",
+			 (int)context.component, context.sensor.mass_storage_state,
+			 context.sensor.sensors_state, context.sensor.cloud_readiness_state,
+			 context.sensor.acquisition_stopped);
+	} else if (strcmp(argv[1], "cloud") == 0) {
+		if (diagnostic_context_query(&context, &shell_tx_result) != 0 ||
+		    context.component != DIAGNOSTIC_COMPONENT_CLOUD) {
+			return respond(shell, "diagnostic_context", -EIO, NULL);
+		}
+		snprintk(data, sizeof(data), "component:%u,state:%u,error:%d,"
+			 "utc_valid:%u,status_error:%d",
+			 (unsigned int)context.component, context.cloud.connectivity_state,
+			 context.cloud.connectivity_error, context.cloud.utc_valid,
+			 context.cloud.status_error);
+	} else {
+		return respond(shell, "diagnostic_context", -EINVAL, NULL);
+	}
+	return respond(shell, "diagnostic_context", 0, data);
+}
+
+/** @brief Report whether the selected firmware mounted its NVS partition. */
+static int nvs_status(const struct shell *shell, size_t argc, char **argv)
+{
+	uint8_t response[2];
+	size_t len;
+
+	if (argc != 2 || (strcmp(argv[1], "sensor") != 0 &&
+			  strcmp(argv[1], "cloud") != 0)) {
+		return respond(shell, "nvs_status", -EINVAL, NULL);
+	}
+	if (strcmp(argv[1], "cloud") == 0) {
+		if (cloud_verification(VERIFICATION_NVS_STATUS) != 0 ||
+		    shell_tx_result.response[1] == 0) {
+			return respond(shell, "nvs_status", -EIO, NULL);
+		}
+	} else if (verification_handle(VERIFICATION_NVS_STATUS, response, sizeof(response),
+				       &len) != IFL_STAT__OK ||
+		   !verification_response_valid(VERIFICATION_NVS_STATUS, response, len) ||
+		   response[1] == 0) {
+		return respond(shell, "nvs_status", -EIO, NULL);
+	}
+	return respond(shell, "nvs_status", 0, "ready");
+}
+
+/** @brief Exercise reset-history boundaries on the selected firmware. */
+static int reset_policy_test(const struct shell *shell, size_t argc, char **argv)
+{
+	uint8_t response[2];
+	size_t len;
+
+	if (argc != 2 || (strcmp(argv[1], "sensor") != 0 &&
+			  strcmp(argv[1], "cloud") != 0)) {
+		return respond(shell, "reset_policy_test", -EINVAL, NULL);
+	}
+	if (strcmp(argv[1], "cloud") == 0) {
+		if (cloud_verification(VERIFICATION_RESET_POLICY_TEST) != 0 ||
+		    shell_tx_result.response[1] != 1) {
+			return respond(shell, "reset_policy_test", -EIO, NULL);
+		}
+	} else if (verification_handle(VERIFICATION_RESET_POLICY_TEST, response,
+				       sizeof(response), &len) != IFL_STAT__OK ||
+		   !verification_response_valid(VERIFICATION_RESET_POLICY_TEST, response, len) ||
+		   response[1] != 1) {
+		return respond(shell, "reset_policy_test", -EIO, NULL);
+	}
+	return respond(shell, "reset_policy_test", 0, "verified");
+}
+
+/** @brief Exercise EASNFW-CLOUD's peer-stop request. */
+static int peer_stop_test(const struct shell *shell, size_t argc, char **argv)
+{
+	ARG_UNUSED(argv);
+	if (argc != 1) {
+		return respond(shell, "peer_stop_test", -EINVAL, NULL);
+	}
+	if (cloud_verification(VERIFICATION_PEER_STOP_TEST) != 0) {
+		return respond(shell, "peer_stop_test", -EIO, NULL);
+	}
+	return respond(shell, "peer_stop_test", 0, "verified");
+}
+
+/** @brief Queue a synthetic diagnostic without reporting a real fatal error. */
+static int debug_delivery_test(const struct shell *shell, size_t argc, char **argv)
+{
+	uint8_t request[1U + DIAGNOSTIC_MESSAGE_SIZE];
+	struct error_diagnostic snapshot = {
+		.error = ERR_ACQUISITION_BLOCKED,
+		.uptime_ms = 123U,
+		.ifl_status = ifl_init_status_get(),
+	};
+	struct ifl_tx_params params = {
+		.command = IFL_CMD_DIAGNOSTIC_PUBLISH,
+		.payload = request,
+		.payload_len = DIAGNOSTIC_MESSAGE_SIZE,
+		.max_attempts = CONFIG_IFL_CMD_FW_INFO_MAX_ATTEMPTS,
+		.wait_for_response = true,
+		.response_timeout_ms = CONFIG_IFL_CMD_FW_INFO_RESPONSE_TIMEOUT,
+	};
+	int err;
+
+	if (argc != 2 || (strcmp(argv[1], "sensor") != 0 && strcmp(argv[1], "cloud") != 0)) {
+		return respond(shell, "debug_delivery_test", -EINVAL, NULL);
+	}
+	debug_test_active = false;
+	err = sys_csrand_get(debug_test_id, sizeof(debug_test_id));
+	if (err != 0) {
+		LOG_ERR("Failed to generate debug event identity: %d", err);
+		return respond(shell, "debug_delivery_test", err, NULL);
+	}
+	if (strcmp(argv[1], "cloud") == 0) {
+		request[0] = VERIFICATION_DEBUG_INJECT;
+		memcpy(request + 1, debug_test_id, sizeof(debug_test_id));
+		err = cloud_verification_request(request, 1U + sizeof(debug_test_id));
+	} else {
+		enum ifl_tx_request_status tx_status;
+
+		diagnostic_context_get(&snapshot.context);
+		err = diagnostic_message_encode(&snapshot, -EIO, debug_test_id, request,
+						sizeof(request));
+		if (err != 0) {
+			LOG_ERR("Failed to encode synthetic debug snapshot: %d", err);
+		}
+		if (err == 0) {
+			tx_status = ifl_transmit_sync(&params, &shell_tx_result);
+			if (tx_status != IFL_TX_REQ_STATUS_SUCCESS || !shell_tx_result.cmd_acked ||
+			    !shell_tx_result.cmd_accepted || shell_tx_result.response_timed_out ||
+			    shell_tx_result.response_len != 0) {
+				LOG_ERR("Debug request failed: tx=%d ack=%d accepted=%d timeout=%d len=%u",
+					tx_status, shell_tx_result.cmd_acked,
+					shell_tx_result.cmd_accepted,
+					shell_tx_result.response_timed_out,
+					(unsigned int)shell_tx_result.response_len);
+				err = -EIO;
+			}
+		}
+	}
+	debug_test_active = err == 0;
+	return respond(shell, "debug_delivery_test", err, err == 0 ? "queued" : NULL);
+}
+
+/** @brief Report the simulated acknowledgment for the last synthetic event. */
+static int debug_delivery_status(const struct shell *shell, size_t argc, char **argv)
+{
+	const uint8_t *response;
+	char data[128];
+	int err;
+
+	ARG_UNUSED(argv);
+	if (argc != 1 || !debug_test_active) {
+		return respond(shell, "debug_delivery_status", -EINVAL, NULL);
+	}
+	err = cloud_verification(VERIFICATION_DEBUG_STATUS);
+	if (err != 0) {
+		return respond(shell, "debug_delivery_status", err, NULL);
+	}
+	response = shell_tx_result.response;
+	if (response[1] == 0 || memcmp(response + 2, debug_test_id, sizeof(debug_test_id)) != 0) {
+		return respond(shell, "debug_delivery_status", 0, "match:0");
+	}
+	snprintk(data, sizeof(data), "match:1,source:%u,peer:%u,payload:%u,peer_error:%d",
+		 response[18], response[19],
+		 (unsigned int)(sys_get_le32(response + 20) == ERR_ACQUISITION_BLOCKED &&
+				sys_get_le64(response + 24) == 123U &&
+				(int32_t)sys_get_le32(response + 32) == -EIO),
+		 (int32_t)sys_get_le32(response + 36));
+	return respond(shell, "debug_delivery_status", 0, data);
+}
+
+/** @brief Inject, inspect, or clear an isolated fatal-diagnostic test. */
+static int fatal_test(const struct shell *shell, size_t argc, char **argv)
+{
+	uint8_t local_response[VERIFICATION_FATAL_STATUS_SIZE];
+	const uint8_t *response = local_response;
+	struct error_diagnostic snapshot;
+	enum diagnostic_component component;
+	uint8_t operation;
+	size_t len;
+	int persist_error;
+	int err;
+	char data[128];
+
+	if (argc != 3 || (strcmp(argv[1], "sensor") != 0 &&
+			  strcmp(argv[1], "cloud") != 0)) {
+		return respond(shell, "fatal_test", -EINVAL, NULL);
+	}
+	component = strcmp(argv[1], "sensor") == 0 ? DIAGNOSTIC_COMPONENT_SENSOR :
+							   DIAGNOSTIC_COMPONENT_CLOUD;
+	if (strcmp(argv[2], "inject") == 0) {
+		operation = VERIFICATION_FATAL_INJECT;
+		fatal_test_active = false;
+		fatal_snapshot_ready = false;
+		err = cloud_verification(VERIFICATION_DEBUG_STATUS);
+		if (err != 0) {
+			return respond(shell, "fatal_test", err, NULL);
+		}
+		fatal_previous_valid = shell_tx_result.response[1] == 1;
+		if (fatal_previous_valid) {
+			memcpy(fatal_previous_id, shell_tx_result.response + 2,
+			       sizeof(fatal_previous_id));
+		}
+	} else if (strcmp(argv[2], "status") == 0) {
+		operation = VERIFICATION_FATAL_STATUS;
+	} else if (strcmp(argv[2], "clear") == 0) {
+		operation = VERIFICATION_FATAL_CLEAR;
+	} else {
+		return respond(shell, "fatal_test", -EINVAL, NULL);
+	}
+	if (component == DIAGNOSTIC_COMPONENT_CLOUD) {
+		err = cloud_verification(operation);
+		response = shell_tx_result.response;
+		len = shell_tx_result.response_len;
+	} else {
+		err = verification_handle(operation, local_response, sizeof(local_response), &len) ==
+			      IFL_STAT__OK ? 0 : -EIO;
+	}
+	if (err != 0 || !verification_response_valid(operation, response, len)) {
+		return respond(shell, "fatal_test", err != 0 ? err : -EBADMSG, NULL);
+	}
+	if (operation == VERIFICATION_FATAL_INJECT) {
+		fatal_test_active = true;
+		fatal_test_component = component;
+		return respond(shell, "fatal_test", 0, "queued");
+	}
+	if (operation == VERIFICATION_FATAL_CLEAR) {
+		return respond(shell, "fatal_test", 0, "cleared");
+	}
+	if (response[1] < 2) {
+		return respond(shell, "fatal_test", 0, response[1] == 0 ? "none" : "pending");
+	}
+	err = diagnostic_message_decode(response + 2, len - 2, &snapshot, &persist_error);
+	if (err != 0 || snapshot.context.component != component) {
+		return respond(shell, "fatal_test", err != 0 ? err : -EBADMSG, NULL);
+	}
+	if (fatal_test_active && fatal_test_component == component) {
+		fatal_test_snapshot = snapshot;
+		fatal_snapshot_ready = true;
+	}
+	snprintk(data, sizeof(data), "error:%d,component:%d,uptime_ms:%llu,stopped:%u",
+		 (int)snapshot.error, (int)component, (unsigned long long)snapshot.uptime_ms,
+		 component == DIAGNOSTIC_COMPONENT_SENSOR ?
+			 snapshot.context.sensor.acquisition_stopped : 0U);
+	return respond(shell, "fatal_test", 0, data);
+}
+
+/** @brief Inject, inspect, or clear an isolated reset-recoverable fatal test. */
+static int fatal_reset_test(const struct shell *shell, size_t argc, char **argv)
+{
+	uint8_t local_response[VERIFICATION_RESET_FATAL_STATUS_SIZE];
+	const uint8_t *response = local_response;
+	char token[2 * VERIFICATION_RESET_TOKEN_SIZE + 1];
+	char data[96];
+	uint8_t operation;
+	size_t len;
+	int err;
+	bool cloud;
+
+	if (argc != 3 || (strcmp(argv[1], "sensor") != 0 &&
+			  strcmp(argv[1], "cloud") != 0)) {
+		return respond(shell, "fatal_reset_test", -EINVAL, NULL);
+	}
+	cloud = strcmp(argv[1], "cloud") == 0;
+	if (strcmp(argv[2], "inject") == 0) {
+		operation = VERIFICATION_RESET_FATAL_INJECT;
+	} else if (strcmp(argv[2], "status") == 0) {
+		operation = VERIFICATION_RESET_FATAL_STATUS;
+	} else if (strcmp(argv[2], "clear") == 0) {
+		operation = VERIFICATION_RESET_FATAL_CLEAR;
+	} else {
+		return respond(shell, "fatal_reset_test", -EINVAL, NULL);
+	}
+	if (cloud) {
+		err = cloud_verification(operation);
+		response = shell_tx_result.response;
+		len = shell_tx_result.response_len;
+	} else {
+		err = verification_handle(operation, local_response, sizeof(local_response), &len) ==
+			      IFL_STAT__OK ? 0 : -EIO;
+	}
+	if (err != 0 || !verification_response_valid(operation, response, len)) {
+		return respond(shell, "fatal_reset_test", err != 0 ? err : -EBADMSG, NULL);
+	}
+	if (operation == VERIFICATION_RESET_FATAL_INJECT) {
+		err = respond(shell, "fatal_reset_test", 0, "queued");
+		if (!cloud) {
+			verification_response_sent(operation);
+		}
+		return err;
+	}
+	if (operation == VERIFICATION_RESET_FATAL_CLEAR) {
+		return respond(shell, "fatal_reset_test", 0, "cleared");
+	}
+	if (bin2hex(response + 2, VERIFICATION_RESET_TOKEN_SIZE, token, sizeof(token)) !=
+	    2 * VERIFICATION_RESET_TOKEN_SIZE) {
+		return respond(shell, "fatal_reset_test", -EIO, NULL);
+	}
+	snprintk(data, sizeof(data), "phase:%u,boot:%s,count:%u,value:%d", response[1], token,
+		 response[2 + VERIFICATION_RESET_TOKEN_SIZE],
+		 (int32_t)sys_get_le32(response + 3 + VERIFICATION_RESET_TOKEN_SIZE));
+	return respond(shell, "fatal_reset_test", 0, data);
+}
+
+/** @brief Report a matching simulated delivery for the last injected fatal. */
+static int fatal_delivery_status(const struct shell *shell, size_t argc, char **argv)
+{
+	const uint8_t *response;
+	char data[80];
+	int err;
+
+	ARG_UNUSED(argv);
+	if (argc != 1 || !fatal_test_active || !fatal_snapshot_ready) {
+		return respond(shell, "fatal_delivery_status", -EINVAL, NULL);
+	}
+	err = cloud_verification(VERIFICATION_DEBUG_STATUS);
+	if (err != 0) {
+		return respond(shell, "fatal_delivery_status", err, NULL);
+	}
+	response = shell_tx_result.response;
+	if (response[1] == 0 ||
+	    (fatal_previous_valid &&
+	     memcmp(response + 2, fatal_previous_id, sizeof(fatal_previous_id)) == 0) ||
+	    response[18] != fatal_test_component ||
+	    sys_get_le32(response + 20) != (uint32_t)fatal_test_snapshot.error ||
+	    sys_get_le64(response + 24) != fatal_test_snapshot.uptime_ms) {
+		return respond(shell, "fatal_delivery_status", 0, "match:0");
+	}
+	snprintk(data, sizeof(data), "match:1,peer:%u,persist_error:%d,peer_error:%d",
+		 response[19], (int32_t)sys_get_le32(response + 32),
+		 (int32_t)sys_get_le32(response + 36));
+	return respond(shell, "fatal_delivery_status", 0, data);
+}
+
+/** @brief Report whether a stop request has been latched. */
+static int acquisition_status(const struct shell *shell, size_t argc, char **argv)
+{
+	ARG_UNUSED(argv);
+	if (argc != 1) {
+		return respond(shell, "acquisition_status", -EINVAL, NULL);
+	}
+	return respond(shell, "acquisition_status", 0,
+		       acquisition_is_stopped() ? "stopped" : "ready");
+}
+
+/** @brief Report the EASNFW-CLOUD simulated power-on delivery state. */
+static int cloud_power_on_status(const struct shell *shell, size_t argc, char **argv)
+{
+	char data[16];
+	int err;
+
+	ARG_UNUSED(argv);
+	if (argc != 1) {
+		return respond(shell, "cloud_power_on_status", -EINVAL, NULL);
+	}
+	err = cloud_verification(VERIFICATION_CLOUD_POWER_ON);
+	if (err != 0) {
+		return respond(shell, "cloud_power_on_status", err, NULL);
+	}
+	snprintk(data, sizeof(data), "state:%u", shell_tx_result.response[1]);
+	return respond(shell, "cloud_power_on_status", 0, data);
+}
+
+/** @brief Report the local simulated power-on delivery state. */
+static int sensor_power_on_status(const struct shell *shell, size_t argc, char **argv)
+{
+	char data[16];
+
+	ARG_UNUSED(argv);
+	if (argc != 1) {
+		return respond(shell, "sensor_power_on_status", -EINVAL, NULL);
+	}
+	snprintk(data, sizeof(data), "state:%u", (unsigned int)sensor_power_on_get());
+	return respond(shell, "sensor_power_on_status", 0, data);
+}
+
+/** @brief Report whether the SD filesystem is mounted. */
+static int mass_storage_status(const struct shell *shell, size_t argc, char **argv)
+{
+	enum mass_storage_state state = mass_storage_state_get();
+
+	ARG_UNUSED(argv);
+	if (argc != 1) {
+		return respond(shell, "mass_storage_status", -EINVAL, NULL);
+	}
+	if (state == MASS_STORAGE_PENDING) {
+		return respond(shell, "mass_storage_status", 0, "pending");
+	}
+	return respond(shell, "mass_storage_status", state == MASS_STORAGE_READY ? 0 : -EIO,
+		       state == MASS_STORAGE_READY ? "ready" : NULL);
+}
+
+/** State used to find the test record during a verification scan. */
+struct verification_record_scan {
+	uint32_t id;
+	unsigned int found;
+};
+
+/** @brief Check the scan result for the current disposable record. */
+static int verification_record_visit(uint32_t id, int result,
+				     const struct record_metadata *metadata, void *user_data)
+{
+	struct verification_record_scan *scan = user_data;
+
+	ARG_UNUSED(metadata);
+	if (id == scan->id) {
+		if (result != 0) {
+			return result;
+		}
+		++scan->found;
+	}
+	return 0;
+}
+
+/** @brief Exercise record storage using a disposable verification record. */
+static int record_storage_test(const struct shell *shell, size_t argc, char **argv)
+{
+	static const uint8_t sample[] = {0, 1, 2, 3, 4, 5, 6, 7};
+	struct record_metadata metadata = {
+		.sample_rate_hz = 48000,
+		.utc_ms = 123456,
+		.audio_bytes = sizeof(sample),
+	};
+	struct record_metadata actual;
+	struct record_writer writer;
+	struct record_reader reader;
+	struct verification_record_scan scan;
+	uint8_t contents[RECORD_STORE_HEADER_SIZE + sizeof(sample) + RECORD_STORE_FOOTER_SIZE];
+	size_t offset = 0;
+	size_t count;
+	int err = -EEXIST;
+	int cleanup_err;
+
+	ARG_UNUSED(argv);
+	if (argc != 1) {
+		return respond(shell, "record_storage_test", -EINVAL, NULL);
+	}
+	for (unsigned int attempt = 0; attempt < 16 && err == -EEXIST; ++attempt) {
+		err = sys_csrand_get(&metadata.id, sizeof(metadata.id));
+		if (err == 0) {
+			err = record_store_begin(&writer, RECORD_STORE_VERIFICATION, &metadata);
+		}
+	}
+	if (err != 0) {
+		return respond(shell, "record_storage_test", err, NULL);
+	}
+	err = record_store_append(&writer, sample, sizeof(sample));
+	if (err != 0) {
+		cleanup_err = record_store_abort(&writer);
+		if (cleanup_err != 0 && cleanup_err != -EINVAL) {
+			LOG_ERR("Failed to abort verification record: %d", cleanup_err);
+		}
+		goto cleanup;
+	}
+	err = record_store_finish(&writer);
+	if (err != 0) {
+		if (err == -ENODATA) {
+			cleanup_err = record_store_abort(&writer);
+			if (cleanup_err != 0) {
+				LOG_ERR("Failed to abort incomplete verification record: %d", cleanup_err);
+			}
+		}
+		goto cleanup;
+	}
+	scan = (struct verification_record_scan) {.id = metadata.id};
+	err = record_store_scan(RECORD_STORE_VERIFICATION, verification_record_visit, &scan);
+	if (err == 0 && scan.found != 1) {
+		err = -EBADMSG;
+	}
+	if (err != 0) {
+		goto cleanup;
+	}
+	err = record_store_reader_open(&reader, RECORD_STORE_VERIFICATION, metadata.id, &actual);
+	if (err != 0) {
+		goto cleanup;
+	}
+	while (offset < sizeof(contents)) {
+		err = record_store_read(&reader, contents + offset, sizeof(contents) - offset,
+					&count);
+		if (err != 0 || count == 0) {
+			err = err != 0 ? err : -EBADMSG;
+			break;
+		}
+		offset += count;
+	}
+	if (err == 0 &&
+	    (actual.id != metadata.id || !actual.has_stable_id ||
+	     memcmp(actual.stable_id, writer.metadata.stable_id, RECORD_STORE_ID_SIZE) != 0 ||
+	     actual.sample_rate_hz != metadata.sample_rate_hz ||
+	     actual.utc_ms != metadata.utc_ms || actual.audio_bytes != metadata.audio_bytes ||
+	     memcmp(contents + RECORD_STORE_HEADER_SIZE, sample, sizeof(sample)) != 0)) {
+		err = -EBADMSG;
+	}
+	cleanup_err = record_store_reader_close(&reader);
+	if (cleanup_err != 0) {
+		LOG_ERR("Failed to close verification record reader: %d", cleanup_err);
+		if (err == 0) {
+			err = cleanup_err;
+		}
+	}
+cleanup:
+	cleanup_err = record_store_verification_remove(metadata.id);
+	if (cleanup_err != 0) {
+		LOG_ERR("Failed to remove owned verification record: %d", cleanup_err);
+		if (err == 0) {
+			err = cleanup_err;
+		}
+	}
+	return respond(shell, "record_storage_test", err, err == 0 ? "verified" : NULL);
+}
+
+/** @brief Send an isolated verification record to the simulated backend. */
+static int record_delivery_test(const struct shell *shell, size_t argc, char **argv)
+{
+	static const uint8_t sample[600] = {1, 2, 3, 4};
+	struct record_metadata metadata = {
+		.sample_rate_hz = 48000, .utc_ms = 123456, .audio_bytes = sizeof(sample),
+	};
+	struct record_metadata actual;
+	struct record_delivery session;
+	struct record_delivery second_session;
+	struct record_writer writer;
+	bool prepared = false;
+	bool removed = false;
+	int err = -EEXIST;
+	int cleanup_err;
+
+	ARG_UNUSED(argv);
+	if (argc != 1) {
+		return respond(shell, "record_delivery_test", -EINVAL, NULL);
+	}
+	for (unsigned int attempt = 0; attempt < 16 && err == -EEXIST; ++attempt) {
+		err = sys_csrand_get(&metadata.id, sizeof(metadata.id));
+		if (err == 0) {
+			err = record_store_begin(&writer, RECORD_STORE_VERIFICATION, &metadata);
+		}
+	}
+	if (err != 0) {
+		return respond(shell, "record_delivery_test", err, NULL);
+	}
+	err = record_store_append(&writer, sample, sizeof(sample));
+	if (err == 0) {
+		err = record_store_finish(&writer);
+	} else {
+		cleanup_err = record_store_abort(&writer);
+		if (cleanup_err != 0 && cleanup_err != -EINVAL) {
+			LOG_ERR("Failed to abort verification record: %d", cleanup_err);
+		}
+	}
+	if (err == 0) {
+		err = record_delivery_prepare(&session, RECORD_STORE_VERIFICATION, metadata.id);
+		prepared = err == 0;
+	}
+	if (err == 0) {
+		err = record_delivery_prepare(&second_session, RECORD_STORE_VERIFICATION, metadata.id);
+		if (err == 0 && (!session.identity_persistent || !second_session.identity_persistent ||
+		    memcmp(session.transfer_id, second_session.transfer_id,
+			   sizeof(session.transfer_id)) != 0)) {
+			err = -EBADMSG;
+		}
+	}
+	if (err == 0) {
+		err = record_delivery_send(&session);
+	}
+	if (err != 0 && prepared) {
+		cleanup_err = record_delivery_cancel(&session);
+		if (cleanup_err != 0) {
+			LOG_WRN("Could not cancel simulated transfer: %d", cleanup_err);
+		}
+	}
+	if (err == 0) {
+		err = record_store_validate(RECORD_STORE_VERIFICATION, metadata.id, &actual);
+	}
+	if (err == 0) {
+		err = record_delivery_send_and_remove(&session);
+		removed = err == 0;
+	}
+	if (!removed) {
+		cleanup_err = record_store_verification_remove(metadata.id);
+		if (cleanup_err != 0) {
+			LOG_ERR("Failed to remove owned verification record: %d", cleanup_err);
+			if (err == 0) {
+				err = cleanup_err;
+			}
+		}
+	}
+	return respond(shell, "record_delivery_test", err, err == 0 ? "verified" : NULL);
+}
+
+/** @brief Capture and remove one disposable record. */
+static int record_capture_test(const struct shell *shell, size_t argc, char **argv)
+{
+	struct record_metadata metadata;
+	struct record_metadata actual;
+	uint32_t duration;
+	char data[96];
+	int err;
+	int cleanup_err;
+
+	if (argc == 1) {
+		duration = 1;
+	} else if (argc == 2 && strcmp(argv[1], "full") == 0) {
+		duration = CONFIG_EASNFW_TRACK_LEN_SECONDS;
+	} else {
+		return respond(shell, "record_capture_test", -EINVAL, NULL);
+	}
+	err = acquisition_capture(RECORD_STORE_VERIFICATION, 123456, duration, &metadata);
+	if (err != 0) {
+		return respond(shell, "record_capture_test", err, NULL);
+	}
+	err = record_store_validate(RECORD_STORE_VERIFICATION, metadata.id, &actual);
+	if (err == 0 &&
+	    (actual.audio_bytes != metadata.sample_rate_hz * duration * sizeof(int16_t) ||
+	     actual.utc_ms != metadata.utc_ms || actual.id != metadata.id)) {
+		err = -EBADMSG;
+	}
+	cleanup_err = record_store_verification_remove(metadata.id);
+	if (cleanup_err != 0) {
+		LOG_ERR("Failed to remove captured verification record: %d", cleanup_err);
+		if (err == 0) {
+			err = cleanup_err;
+		}
+	}
+	if (err == 0) {
+		snprintk(data, sizeof(data), "samples:%u,rate:%u,duration:%u",
+			 actual.audio_bytes / (unsigned int)sizeof(int16_t), actual.sample_rate_hz,
+			 duration);
+	}
+	return respond(shell, "record_capture_test", err, err == 0 ? data : NULL);
+}
+
+/** @brief Exercise a scheduled capture using a disposable record. */
+static int periodic_capture_test(const struct shell *shell, size_t argc, char **argv)
+{
+	struct record_metadata metadata;
+	struct record_metadata actual;
+	char data[100];
+	int err;
+	int cleanup_err;
+
+	ARG_UNUSED(argv);
+	if (argc != 1) {
+		return respond(shell, "periodic_capture_test", -EINVAL, NULL);
+	}
+	err = periodic_acquisition_once(RECORD_STORE_VERIFICATION, &metadata);
+	if (err != 0) {
+		LOG_ERR("Periodic verification capture failed: %d", err);
+		return respond(shell, "periodic_capture_test", err, NULL);
+	}
+	err = record_store_validate(RECORD_STORE_VERIFICATION, metadata.id, &actual);
+	if (err == 0 && (actual.utc_ms != metadata.utc_ms || actual.utc_ms == 0 ||
+	    actual.audio_bytes != metadata.audio_bytes)) {
+		err = -EBADMSG;
+	}
+	cleanup_err = record_store_verification_remove(metadata.id);
+	if (cleanup_err != 0) {
+		LOG_ERR("Failed to remove periodic verification record: %d", cleanup_err);
+		if (err == 0) {
+			err = cleanup_err;
+		}
+	}
+	if (err == 0) {
+		snprintk(data, sizeof(data), "utc_ms:%llu,samples:%u,rate:%u,duration:%u",
+			 (unsigned long long)actual.utc_ms,
+			 actual.audio_bytes / (unsigned int)sizeof(int16_t), actual.sample_rate_hz,
+			 CONFIG_EASNFW_TRACK_LEN_SECONDS);
+	}
+	return respond(shell, "periodic_capture_test", err, err == 0 ? data : NULL);
+}
+
+/** @brief Report whether the sensors were initialized. */
+static int sensors_status(const struct shell *shell, size_t argc, char **argv)
+{
+	enum sensors_state state = sensors_state_get();
+
+	ARG_UNUSED(argv);
+	if (argc != 1) {
+		return respond(shell, "sensors_status", -EINVAL, NULL);
+	}
+	if (state == SENSORS_PENDING) {
+		return respond(shell, "sensors_status", 0, "pending");
+	}
+	return respond(shell, "sensors_status", state == SENSORS_READY ? 0 : -EIO,
+		       state == SENSORS_READY ? "ready" : NULL);
+}
+
+/** @brief Read one environmental sample. */
+static int environment_sample(const struct shell *shell, size_t argc, char **argv)
+{
+	struct sensors_environment sample;
+	char data[120];
+	int err;
+
+	ARG_UNUSED(argv);
+	if (argc != 1) {
+		return respond(shell, "environment_sample", -EINVAL, NULL);
+	}
+	err = sensors_environment_read(&sample);
+	if (err != 0) {
+		return respond(shell, "environment_sample", err, NULL);
+	}
+	snprintk(data, sizeof(data), "temperature_mc:%d,pressure_pa:%u,humidity_mpct:%u,gas_ohms:%u",
+		 sample.temperature_milli_c, sample.pressure_pa,
+		 sample.humidity_milli_pct, sample.gas_resistance_ohms);
+	return respond(shell, "environment_sample", 0, data);
+}
+
+/** @brief Capture one microphone block without writing it to storage. */
+static int audio_sample(const struct shell *shell, size_t argc, char **argv)
+{
+	size_t count;
+	uint32_t peak = 0;
+	char data[80];
+	int err;
+	int stop_err;
+
+	ARG_UNUSED(argv);
+	if (argc != 1) {
+		return respond(shell, "audio_sample", -EINVAL, NULL);
+	}
+	err = sensors_audio_start();
+	if (err != 0) {
+		return respond(shell, "audio_sample", err, NULL);
+	}
+	err = sensors_audio_read(verification_audio, ARRAY_SIZE(verification_audio), &count);
+	stop_err = sensors_audio_stop();
+	if (stop_err != 0) {
+		return respond(shell, "audio_sample", stop_err, NULL);
+	}
+	if (err != 0) {
+		return respond(shell, "audio_sample", err, NULL);
+	}
+	for (size_t i = 0; i < count; i++) {
+		int32_t value = verification_audio[i];
+		uint32_t magnitude = value < 0 ? -value : value;
+
+		peak = MAX(peak, magnitude);
+	}
+	snprintk(data, sizeof(data), "samples:%u,expected:%u,peak:%u", (unsigned int)count,
+		 (unsigned int)ARRAY_SIZE(verification_audio), peak);
+	return respond(shell, "audio_sample", 0, data);
+}
+
+/** @brief Report the initial EASNFW-CLOUD readiness polling state. */
+static int cloud_readiness_status(const struct shell *shell, size_t argc, char **argv)
+{
+	enum cloud_readiness_state state;
+	const char *data;
+
+	ARG_UNUSED(argv);
+	if (argc != 1) {
+		return respond(shell, "cloud_readiness_status", -EINVAL, NULL);
+	}
+	if (cloud_readiness_verification_failure_seen()) {
+		return respond(shell, "cloud_readiness_status", 0, "start_failed");
+	}
+	state = cloud_readiness_get();
+	switch (state) {
+	case CLOUD_READINESS_NOT_STARTED:
+		data = "not_started";
+		break;
+	case CLOUD_READINESS_WAITING:
+		data = "waiting";
+		break;
+	case CLOUD_READINESS_REACHED:
+		data = "ready";
+		break;
+	default:
+		return respond(shell, "cloud_readiness_status", -EIO, NULL);
+	}
+	return respond(shell, "cloud_readiness_status", 0, data);
+}
+
+/** @brief Report EASNFW-CLOUD connectivity and UTC status over IFL. */
+static int cloud_status(const struct shell *shell, size_t argc, char **argv)
+{
+	struct cloud_connectivity_status status;
+	char data[100];
+
+	ARG_UNUSED(argv);
+	if (argc != 1) {
+		return respond(shell, "cloud_status", -EINVAL, NULL);
+	}
+	if (ifl_cloud_status_get(&status, &shell_tx_result) != 0) {
+		return respond(shell, "cloud_status", -EIO, NULL);
+	}
+	snprintk(data, sizeof(data), "state:%d,error:%d,utc_valid:%u,utc_ms:%lld",
+		 status.state, status.error, status.utc_valid,
+		 (long long)status.utc_ms);
+	return respond(shell, "cloud_status", 0, data);
+}
+
 /** @brief Queue a firmware-information command on the selected firmware. */
 static int ifl_async_info(const struct shell *shell, size_t argc, char **argv)
 {
@@ -530,7 +1426,9 @@ static int fw_img_data(const struct shell *shell, size_t argc, char **argv)
 		return respond(shell, "fw_img_data", -EINVAL, NULL);
 	}
 	if (strcmp(argv[1], "sensor") == 0) {
-		return respond(shell, "fw_img_data", fw_upgrade_write(offset, data, len), NULL);
+		return respond(shell, "fw_img_data",
+			       fw_upgrade_write(FW_UPGRADE_OWNER_VERIFICATION, offset, data, len),
+			       NULL);
 	}
 	if (offset > UINT32_MAX || len > UINT32_MAX - offset) {
 		return respond(shell, "fw_img_data", -EINVAL, NULL);
@@ -582,7 +1480,8 @@ static int fw_upgrade(const struct shell *shell, size_t argc, char **argv)
 		return respond(shell, "fw_upgrade", -EINVAL, NULL);
 	}
 	if (strcmp(argv[1], "sensor") == 0) {
-		return respond(shell, "fw_upgrade", fw_upgrade_request(), NULL);
+		return respond(shell, "fw_upgrade",
+			       fw_upgrade_request(FW_UPGRADE_OWNER_VERIFICATION), NULL);
 	}
 	if (!cloud_upload_active) {
 		return respond(shell, "fw_upgrade", -EINVAL, NULL);
@@ -649,6 +1548,30 @@ SHELL_CMD_REGISTER(print_fw_ver, NULL, "Print firmware version", print_fw_ver);
 SHELL_CMD_REGISTER(ifl_status, NULL, "Print IFL status", ifl_status);
 SHELL_CMD_REGISTER(ifl_peer, NULL, "Print peer firmware snapshot", ifl_peer);
 SHELL_CMD_REGISTER(error_handling_status, NULL, "Check error handling", error_handling_status);
+SHELL_CMD_REGISTER(fatal_status, NULL, "Report local fatal error", fatal_status);
+SHELL_CMD_REGISTER(diagnostic_status, NULL, "Report local diagnostic snapshot", diagnostic_status);
+SHELL_CMD_REGISTER(diagnostic_context, NULL, "Report live diagnostic state", diagnostic_context);
+SHELL_CMD_REGISTER(nvs_status, NULL, "Check NVS initialization", nvs_status);
+SHELL_CMD_REGISTER(reset_policy_test, NULL, "Verify reset history in RAM", reset_policy_test);
+SHELL_CMD_REGISTER(peer_stop_test, NULL, "Request peer acquisition stop", peer_stop_test);
+SHELL_CMD_REGISTER(debug_delivery_test, NULL, "Queue synthetic fatal diagnostic", debug_delivery_test);
+SHELL_CMD_REGISTER(debug_delivery_status, NULL, "Report synthetic debug acknowledgment", debug_delivery_status);
+SHELL_CMD_REGISTER(fatal_test, NULL, "Inject, inspect or clear isolated fatal diagnostics", fatal_test);
+SHELL_CMD_REGISTER(fatal_reset_test, NULL, "Inject or inspect an isolated recovery reset", fatal_reset_test);
+SHELL_CMD_REGISTER(fatal_delivery_status, NULL, "Report injected fatal acknowledgment", fatal_delivery_status);
+SHELL_CMD_REGISTER(acquisition_status, NULL, "Report acquisition stop latch", acquisition_status);
+SHELL_CMD_REGISTER(cloud_power_on_status, NULL, "Report simulated power-on state", cloud_power_on_status);
+SHELL_CMD_REGISTER(sensor_power_on_status, NULL, "Report local simulated power-on state", sensor_power_on_status);
+SHELL_CMD_REGISTER(mass_storage_status, NULL, "Check SD filesystem", mass_storage_status);
+SHELL_CMD_REGISTER(record_storage_test, NULL, "Verify disposable record", record_storage_test);
+SHELL_CMD_REGISTER(record_delivery_test, NULL, "Verify simulated record delivery", record_delivery_test);
+SHELL_CMD_REGISTER(record_capture_test, NULL, "Capture disposable record", record_capture_test);
+SHELL_CMD_REGISTER(periodic_capture_test, NULL, "Capture a UTC-timestamped disposable record", periodic_capture_test);
+SHELL_CMD_REGISTER(sensors_status, NULL, "Check sensor initialization", sensors_status);
+SHELL_CMD_REGISTER(environment_sample, NULL, "Read environmental sensor", environment_sample);
+SHELL_CMD_REGISTER(audio_sample, NULL, "Capture microphone block", audio_sample);
+SHELL_CMD_REGISTER(cloud_readiness_status, NULL, "Report initial cloud readiness", cloud_readiness_status);
+SHELL_CMD_REGISTER(cloud_status, NULL, "Report EASNFW-CLOUD connectivity", cloud_status);
 SHELL_CMD_REGISTER(ifl_async_info, NULL, "Queue firmware information", ifl_async_info);
 SHELL_CMD_REGISTER(ifl_uart_buffers, NULL, "Print IFL receive buffer counters", ifl_uart_buffers);
 SHELL_CMD_REGISTER(ifl_uart_event, NULL, "Exercise IFL UART event", ifl_uart_event);

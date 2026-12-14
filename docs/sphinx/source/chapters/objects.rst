@@ -22,10 +22,39 @@ Modules
      - Both
      - Auto-initialized when the application is booted
      - Initializes the other modules and handles ``IFL_CMD_FW_INFO``
+   * - NVS module
+     - Both
+     - Initialization module; see :ref:`easnfw_common_req_020`
+     - Persists application entries in the NVS flash partition
+   * - Connectivity module
+     - EASNFW-CLOUD
+     - EASNFW-CLOUD application after common initialization
+     - Starts the modem and reports LTE registration and UTC status
+   * - Mass Storage module
+     - EASNFW-SENSOR
+     - EASNFW-SENSOR main thread after common initialization
+     - Mounts the existing SD filesystem without formatting it
+   * - Record Storage module
+     - EASNFW-SENSOR
+     - Used on request after mass storage initialization
+     - Writes, validates and scans versioned records
+   * - Sensors module
+     - EASNFW-SENSOR
+     - EASNFW-SENSOR main thread after mass storage initialization
+     - Initializes the environmental sensor and microphone and serves
+       environmental and audio sample requests
+   * - Acquisition module
+     - EASNFW-SENSOR
+     - Used on request after sensor and mass storage initialization
+     - Captures one environmental and audio record
+   * - Cloud Readiness module
+     - EASNFW-SENSOR
+     - EASNFW-SENSOR main thread after sensor initialization
+     - Polls for initial EASNFW-CLOUD LTE registration and UTC readiness
    * - Error Handling module
      - Both
      - Initialization module; see :ref:`easnfw_common_req_011`
-     - Reports the errors received through the Error Handling Queue
+     - Latches fatal errors and queues nonfatal errors for handling
    * - IFL module
      - Both
      - Initialization module; see :ref:`easnfw_common_req_012`
@@ -38,6 +67,40 @@ Modules
      - Owns the UART interface used by the IFL module, transmits frames,
        handles its events and passes received data to the IFL Frame Parser
        Thread
+
+Sensor Requests
+===============
+
+The Sensors module handles environmental sample requests and microphone
+start, block-read and stop requests from application threads. Verification
+images also expose these operations through EASNFW-SENSOR-SHELL.
+
+.. _record_storage_objects:
+
+Record Storage
+==============
+
+The record storage interface writes records incrementally under
+``/SD:/EASNFW``. A record contains versioned metadata, PCM16 bytes and a
+commit footer with a CRC. New version 2 records include a random 128-bit
+identity in their CRC-protected header. Version 1 records remain readable
+but have no persistent identity. A scan reports both valid records and recognized
+incomplete or invalid records; it does not delete them. After initial
+EASNFW-CLOUD readiness, the delivery worker scans for pending version 2
+records and removes each after simulated acknowledgment. Verification images
+do not automatically deliver product records. Version 1 and invalid records
+are retained. The simulated backend creates no cloud copy.
+
+Verification builds use a separate ``/SD:/EASNTST`` namespace. Verification
+cleanup removes only a file created by that boot; a reset or cleanup failure
+can leave a disposable record in this directory.
+
+Record filenames use eight hexadecimal digits and ``.REC``. Existing filenames
+are not replaced. FAT does not provide exclusive creation, so all writers to
+this directory must use the record storage interface and the card must not be
+modified externally while mounted. A close failure makes the interface
+unavailable until reset. A successful sync and CRC check cannot guarantee
+recovery from all power-loss or FAT corruption scenarios.
 
 Threads
 =======
@@ -54,9 +117,39 @@ Threads
    * - Error Handling Thread
      - Both
      - Initialization module; see :ref:`easnfw_common_req_011`
-     - Gets from the Error Handling Queue
-     - Handles the errors reported through the Error Handling Queue; see
-       :ref:`easnfw_sensor_req_001` and :ref:`easnfw_cloud_req_001`
+     - Gets from the Error Handling Queue and receives the fatal signal
+     - Logs nonfatal errors and handles the first fatal error; see
+       :ref:`easnfw_common_req_021`
+   * - Connectivity Thread
+     - EASNFW-CLOUD
+     - Connectivity module
+     - Receives LTE registration events from the LTE link-control library
+     - Starts the modem and periodically requests UTC when registered and time
+       is unavailable
+   * - Debug Payload Thread
+     - EASNFW-CLOUD
+     - EASNFW-CLOUD application after common initialization
+     - Gets fatal-event messages from the bounded debug queue and requests
+       peer context through IFL
+     - Aggregates and retries simulated debug delivery; see
+       :ref:`easnfw_cloud_req_006`
+   * - Cloud Readiness Thread
+     - EASNFW-SENSOR
+     - Cloud Readiness module
+     - Requests connectivity status through IFL
+     - Waits for the initial LTE and UTC readiness milestone; see
+       :ref:`easnfw_sensor_req_008`
+   * - Record Delivery Thread
+     - EASNFW-SENSOR
+     - Record Delivery module
+     - Reads product records and transmits through IFL
+     - Retries pending version 2 records and removes them after simulated
+       acknowledgment; see :ref:`easnfw_sensor_req_010`
+   * - Periodic Acquisition Thread
+     - EASNFW-SENSOR
+     - Cloud Readiness Thread
+     - Requests UTC through IFL and writes product records
+     - Periodically captures and stores tracks; see :ref:`easnfw_sensor_req_012`
    * - IFL Command TX Thread
      - Both
      - Initialization module, as part of the IFL module initialization; see
@@ -114,6 +207,31 @@ safety across a receiver reset.
      - Both
      - Initialization module
      - :ref:`easnfw_common_req_014`
+   * - ``IFL_CMD_CLOUD_STATUS``
+     - Connectivity Status Command Handler
+     - EASNFW-CLOUD
+     - Connectivity module
+     - :ref:`easnfw_cloud_req_002`
+   * - ``IFL_CMD_STOP_ACQUISITION``
+     - Acquisition Stop Command Handler
+     - EASNFW-SENSOR
+     - IFL Command RX Thread
+     - :ref:`easnfw_sensor_req_009`
+   * - ``IFL_CMD_DIAGNOSTIC_CONTEXT``
+     - Diagnostic Context Command Handler
+     - Both
+     - IFL Command RX Thread
+     - :ref:`easnfw_common_req_022`
+   * - ``IFL_CMD_MOCK_DELIVERY``
+     - Simulated Delivery Command Handler
+     - EASNFW-CLOUD
+     - IFL Command RX Thread
+     - :ref:`easnfw_cloud_req_004`
+   * - ``IFL_CMD_DIAGNOSTIC_PUBLISH``
+     - Diagnostic Publication Command Handler
+     - EASNFW-CLOUD
+     - IFL Command RX Thread
+     - :ref:`easnfw_cloud_req_006`
    * - ``IFL_CMD_VERIFICATION``
      - Verification Command Handler
      - Both, verification images only

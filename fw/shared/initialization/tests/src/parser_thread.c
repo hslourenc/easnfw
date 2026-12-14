@@ -12,11 +12,15 @@ K_THREAD_STACK_DEFINE(parser_stack, 2048);
 K_SEM_DEFINE(error_reported, 0, 1);
 static struct k_thread parser_thread;
 enum easnfw_error last_error;
+unsigned int nvs_failure_reports;
 static struct ifl_rx_msgq_data received;
 
 int error_handling_report(enum easnfw_error error)
 {
 	last_error = error;
+	if (error == ERR_NVS_INIT_FAILED) {
+		nvs_failure_reports++;
+	}
 	k_sem_give(&error_reported);
 	return 0;
 }

@@ -1,0 +1,10 @@
+mainmenu "Error handling tests"
+
+config EASNFW_IMG_TYPE_VERIF
+	bool
+	default y
+
+rsource "../../ifl/Kconfig"
+rsource "../Kconfig"
+
+source "Kconfig.zephyr"

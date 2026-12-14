@@ -18,6 +18,8 @@ enum test_reply_mode {
 	REPLY_OK,
 	REPLY_REJECT,
 	REPLY_RETRY,
+	REPLY_BAD_STOP_RESPONSE,
+	REPLY_BAD_MOCK_RESPONSE,
 };
 
 int test_uart_prepare(enum tx_behavior behavior);

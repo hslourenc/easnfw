@@ -9,6 +9,406 @@ initialization and the Inter-Firmware Link) are specified in
 Variables, constants and structures are described in :doc:`data_dictionary`,
 and objects such as threads, queues and semaphores in :doc:`objects`.
 
+Initialization
+==============
+
+.. _easnfw_sensor_req_008:
+
+EASNFW-SENSOR-REQ-008: Wait for EASNFW-CLOUD Readiness
+------------------------------------------------------
+
+Context
+^^^^^^^
+
+The Cloud Readiness Thread polls at ``CONFIG_EASNFW_UTC_SYNC_RETRY_SECONDS``
+intervals. UTC readiness means that its validity flag is set and its
+Unix-epoch timestamp is positive. Readiness is an initial startup milestone,
+not a guarantee of continued registration or completion of all startup work.
+
+Requirement Statement
+^^^^^^^^^^^^^^^^^^^^^
+
+After sensor initialization succeeds, the EASNFW-SENSOR main thread shall
+start the Cloud Readiness Thread.
+
+When polling EASNFW-CLOUD, the Cloud Readiness Thread shall:
+
+#. request its connectivity and UTC status over IFL
+#. retry after the configured interval if the request fails, registration is
+   not complete or UTC is unavailable
+#. otherwise record the initial readiness milestone and stop polling
+
+Verification
+^^^^^^^^^^^^
+
+See :ref:`easnfw_sensor_req_008_test_cases`. Native tests exercise failed
+requests, registration and UTC waiting, and eventual readiness.
+
+Mass Storage
+============
+
+.. _easnfw_sensor_req_002:
+
+EASNFW-SENSOR-REQ-002: Mount Mass Storage
+-----------------------------------------
+
+Context
+^^^^^^^
+
+The Mass Storage module uses the existing FAT filesystem on the SD card. It
+does not format the card. Common initialization precedes this operation. A
+failed mount is not retried until reset.
+
+Requirement Statement
+^^^^^^^^^^^^^^^^^^^^^
+
+After common initialization succeeds, the EASNFW-SENSOR main thread shall
+attempt to mount the SD filesystem without formatting it and report a mount
+failure to the Error Handling module.
+
+Verification
+^^^^^^^^^^^^
+
+See :ref:`easnfw_sensor_req_002_test_cases`. Native tests exercise mount
+failure and error reporting.
+
+.. _easnfw_sensor_req_006:
+
+EASNFW-SENSOR-REQ-006: Store and Discover Records
+-------------------------------------------------
+
+Context
+^^^^^^^
+
+The Record Storage module uses the record format and separate verification
+namespace described in :ref:`record_storage_objects`. A completed record has
+the expected audio length and a valid commit footer and CRC. External access
+to the card while mounted is not supported.
+
+Requirement Statement
+^^^^^^^^^^^^^^^^^^^^^
+
+When a record is written, the Record Storage module shall:
+
+#. reject an existing filename without replacing it
+#. generate and store a random 128-bit identity in each new record
+#. write the metadata and append each requested audio block without staging the
+   complete record
+#. write and sync the commit footer only after all expected audio is written
+#. report an error if writing, syncing or closing fails
+
+When records are scanned, the Record Storage module shall:
+
+#. report recognized files as valid or invalid based on their format, length
+   and CRC
+#. retain the files
+#. stop and return an error if a filesystem operation fails
+
+Verification
+^^^^^^^^^^^^
+
+See :ref:`easnfw_sensor_req_006_test_cases`. Native tests exercise collisions,
+interrupted writes, corruption, write and close failures, and a full-length
+track on an isolated RAM disk.
+
+.. _easnfw_sensor_req_010:
+
+EASNFW-SENSOR-REQ-010: Send a Record to the Simulated Backend
+-------------------------------------------------------------
+
+Context
+^^^^^^^
+
+Version 2 records have a persistent random 128-bit identifier, reused by the
+Record Delivery module across transfer sessions. Existing version 1 records
+remain readable and use a RAM-only transfer identifier. The simulated backend
+retains no cloud copy. The module is scheduled after initial EASNFW-CLOUD
+readiness. Version 1 records and invalid records are retained without automatic
+delivery. Verification images do not automatically deliver product records,
+so verification cases operate only on disposable records.
+An external writer must not modify the mounted filesystem.
+
+Requirement Statement
+^^^^^^^^^^^^^^^^^^^^^
+
+When a prepared record delivery is requested, the Record Delivery module shall:
+
+#. validate the record and check its length and CRC against the session
+#. use its persistent identity for version 2 records
+#. send the record in bounded blocks, resuming from the peer's accepted offset
+#. return success only after receiving the simulated completion acknowledgment
+#. otherwise return an error and retain the record
+#. retain the record after success
+
+When delivery and removal are requested for a version 2 record, the Record
+Delivery module shall remove the record only after receiving the simulated
+completion acknowledgment and confirming its persistent identity.
+
+After queueing the power-on payload, the Cloud Readiness Thread shall scan
+the product record namespace and, except in verification images, start the
+Record Delivery Thread.
+
+When the Record Delivery Thread finds a valid version 2 product record, it
+shall attempt delivery and removal, retrying failures at the configured polling
+interval.
+
+When acquisition is stopped, the Record Delivery Thread shall stop automatic
+product delivery; if a product transfer was started but not acknowledged, it
+shall attempt to cancel the transfer and retain the record.
+
+Verification
+^^^^^^^^^^^^
+
+See :ref:`easnfw_sensor_req_010_test_cases`. Native tests exercise interruption,
+retry, backend restart, lost completion responses and record replacement.
+
+.. _easnfw_sensor_req_011:
+
+EASNFW-SENSOR-REQ-011: Queue a Power-on Payload
+------------------------------------------------
+
+Context
+^^^^^^^
+
+The power-on payload contains the firmware component, firmware version and
+hardware reset cause in the format described by :ref:`easnfw_cloud_req_005`.
+It is retained in RAM until the simulated backend acknowledges it or the
+firmware resets. The backend creates no cloud copy.
+
+Requirement Statement
+^^^^^^^^^^^^^^^^^^^^^
+
+After observing EASNFW-CLOUD registration and UTC readiness, the EASNFW-SENSOR
+Cloud Readiness Thread shall queue the power-on payload and retry simulated
+delivery at the configured polling interval until acknowledged.
+
+Verification
+^^^^^^^^^^^^
+
+See :ref:`easnfw_sensor_req_011_test_cases`. Native tests exercise offline
+delivery and a lost acknowledgment.
+
+.. _easnfw_sensor_req_012:
+
+EASNFW-SENSOR-REQ-012: Periodic Acquisition
+-------------------------------------------
+
+Context
+^^^^^^^
+
+The configured track length and inter-track interval are
+``CONFIG_EASNFW_TRACK_LEN_SECONDS`` and
+``CONFIG_EASNFW_INTER_TRACK_INTERVAL_SECONDS``. The track is stored using
+:ref:`easnfw_sensor_req_006` and uses the PCM pass-through described in
+:ref:`easnfw_sensor_req_007`. Verification images do not automatically
+create product records; their tests use disposable records.
+An unavailable UTC is a waiting condition. A busy or temporarily unavailable
+capture is nonfatal. Storage full and invalid capture parameters are fatal
+errors not recoverable by reset; other capture failures are treated as
+potentially recoverable by reset.
+
+Requirement Statement
+^^^^^^^^^^^^^^^^^^^^^
+
+After scheduling pending records, except in verification images, the Cloud
+Readiness Thread shall start the Periodic Acquisition Thread.
+
+When the Periodic Acquisition Thread runs, it shall:
+
+#. request the current UTC time from EASNFW-CLOUD
+#. if UTC is unavailable, retry at the configured polling interval
+#. otherwise capture a track using the UTC timestamp
+#. after a successful capture, wait the configured inter-track interval
+   before the next track
+#. after a capture error, report its classification to the Error Handling
+   module and retry at the configured polling interval if acquisition is not
+   stopped
+#. stop acquiring if acquisition has been stopped
+
+Verification
+^^^^^^^^^^^^
+
+See :ref:`easnfw_sensor_req_012_test_cases`. Native tests exercise missing
+UTC, disconnected operation with valid UTC, retry intervals and acquisition
+stop.
+
+.. _easnfw_sensor_req_013:
+
+EASNFW-SENSOR-REQ-013: Send a Fatal Snapshot
+--------------------------------------------
+
+Context
+^^^^^^^
+
+The snapshot and persistence result are described in
+:ref:`easnfw_common_req_021`. The command contains a random event identity for
+retry detection. Delivery depends on IFL; a failed request is logged and the
+local NVS snapshot remains available if it was persisted.
+
+Requirement Statement
+^^^^^^^^^^^^^^^^^^^^^
+
+After attempting to persist a fatal snapshot, the Error Handling Thread shall:
+
+#. if IFL initialization succeeded, send the snapshot, persistence result
+   and event identity to EASNFW-CLOUD
+#. report an unavailable IFL or unsuccessful request as a publication failure
+
+Verification
+^^^^^^^^^^^^
+
+See :ref:`easnfw_cloud_req_006_test_cases`. The EASNFW-SENSOR-origin case
+uses a synthetic snapshot and does not inject a fatal error or write NVS.
+
+Sensors
+========
+
+.. _easnfw_sensor_req_003:
+
+EASNFW-SENSOR-REQ-003: Initialize Sensors
+-----------------------------------------
+
+Context
+^^^^^^^
+
+The environmental sensor is initialized after mass storage. The microphone
+uses 32-bit I2S slots and is configured for the selected sample rate; capture
+does not start during initialization.
+
+Requirement Statement
+^^^^^^^^^^^^^^^^^^^^^
+
+After mass storage initialization succeeds, the EASNFW-SENSOR main thread
+shall initialize the environmental sensor and configure the microphone I2S
+receiver. If either operation fails, the main thread shall report
+``ERR_SENSORS_INIT_FAILED`` to the Error Handling module.
+
+Verification
+^^^^^^^^^^^^
+
+See :ref:`easnfw_sensor_req_003_test_cases`. Native startup tests exercise
+failure reporting and initialization order.
+
+.. _easnfw_sensor_req_004:
+
+EASNFW-SENSOR-REQ-004: Read Environmental Sensor
+------------------------------------------------
+
+Context
+^^^^^^^
+
+An environmental sample contains temperature in milli-degrees Celsius,
+pressure in pascals, relative humidity in milli-percent and gas resistance in
+ohms. Conversion to these integer units truncates toward zero. Gas resistance
+is not a VOC concentration. A fetch returning ``-EIO`` is retried at most
+twice, with 250 ms between attempts.
+
+Requirement Statement
+^^^^^^^^^^^^^^^^^^^^^
+
+When an environmental sample is requested, the Sensors module shall:
+
+#. if sensor initialization has not succeeded, return an error
+#. fetch temperature, pressure, relative humidity and gas resistance
+#. if the fetch fails with ``-EIO``, retry as described in the context
+#. if the fetch, a channel read or conversion fails, return an error without
+   updating the destination sample
+#. otherwise return the converted sample
+
+Verification
+^^^^^^^^^^^^
+
+See :ref:`easnfw_sensor_req_004_test_cases`. Native tests exercise conversion
+and read failures.
+
+.. _easnfw_sensor_req_005:
+
+EASNFW-SENSOR-REQ-005: Read Microphone Blocks
+---------------------------------------------
+
+Context
+^^^^^^^
+
+The microphone supplies 32-bit I2S words. One block contains
+``CONFIG_EASNFW_AUDIO_SAMPLES_PER_BLOCK`` words. Startup discards at least two
+blocks and at least 20 ms of samples. The PCM16 result retains the upper 16
+bits of each word; no additional audio processing is performed.
+
+Requirement Statement
+^^^^^^^^^^^^^^^^^^^^^
+
+When microphone capture is requested, the Sensors module shall:
+
+#. start I2S reception and discard the startup blocks
+#. for each block read, return a PCM16 sample for each received I2S word
+#. if starting, reading or stopping fails, return an error
+#. if stopping fails, reject further capture requests until reset
+
+Verification
+^^^^^^^^^^^^
+
+See :ref:`easnfw_sensor_req_005_test_cases`. Native tests exercise conversion,
+warmup and error paths.
+
+.. _easnfw_sensor_req_007:
+
+EASNFW-SENSOR-REQ-007: Capture a Record
+---------------------------------------
+
+Context
+^^^^^^^
+
+A capture request supplies a UTC timestamp and a duration. The placeholder
+audio processing copies PCM16 samples without modification. A stop request
+is latched until reset. A failure during footer sync or close can leave a
+valid record despite an error return.
+
+Requirement Statement
+^^^^^^^^^^^^^^^^^^^^^
+
+When a record capture is requested, the Acquisition module shall:
+
+#. reject the request if a stop request has already been latched
+#. read an environmental sample and start a new record
+#. capture and append the requested number of PCM16 samples
+#. check for a stop request before each block, after each read and before
+   committing
+#. stop microphone capture and commit the record when capture succeeds
+#. otherwise stop microphone capture if started, retain the file and return
+   an error
+
+Verification
+^^^^^^^^^^^^
+
+See :ref:`easnfw_sensor_req_007_test_cases`. Native tests exercise exact PCM16
+contents, partial final blocks, read failure and a stop during capture.
+
+.. _easnfw_sensor_req_009:
+
+EASNFW-SENSOR-REQ-009: Stop Acquisition on Peer Request
+-------------------------------------------------------
+
+Context
+^^^^^^^
+
+The stop request is latched until EASNFW-SENSOR resets. An in-progress I2S
+read or filesystem operation cannot be interrupted, and a commit already in
+progress may complete.
+
+Requirement Statement
+^^^^^^^^^^^^^^^^^^^^^
+
+When the IFL Command RX Thread receives ``IFL_CMD_STOP_ACQUISITION``, it shall:
+
+#. reject a request containing a payload
+#. otherwise latch an acquisition stop request and acknowledge the command
+
+Verification
+^^^^^^^^^^^^
+
+See :ref:`easnfw_sensor_req_009_test_cases`. Native tests exercise invalid
+payload rejection and the command response.
+
 Error Handling
 ==============
 
@@ -20,26 +420,16 @@ EASNFW-SENSOR-REQ-001: Error Handling Thread
 Context
 ^^^^^^^
 
-IFL queue-drop errors are reported through the Error Handling Queue; see
-:ref:`easnfw_common_req_006` and :ref:`easnfw_common_req_015`.
-
-.. note::
-
-   Future work: define which diagnostic variables the Error Handling module
-   stores in NVS for later inspection with nrfutil, including how queue-drop
-   errors are handled, when data is persisted, and what happens if error
-   reporting or NVS storage is unavailable. Error queue puts do not wait and
-   can themselves fail; logging is not available in all builds.
+IFL queue-drop errors are nonfatal and use the Error Handling Queue; see
+:ref:`easnfw_common_req_006` and :ref:`easnfw_common_req_015`. Fatal errors
+use a separate signal; see :ref:`easnfw_common_req_021`.
 
 Requirement Statement
 ^^^^^^^^^^^^^^^^^^^^^
 
-The Error Handling Thread shall:
-
-#. **Error Handling Thread Main Loop**: get the next message from the Error
-   Handling Queue, waiting indefinitely
-#. report the received error through the logging facility at error severity
-#. go to **Error Handling Thread Main Loop**
+When a nonfatal error is received from the Error Handling Queue, the Error
+Handling Thread shall report it through the logging facility at error
+severity.
 
 Verification
 ^^^^^^^^^^^^

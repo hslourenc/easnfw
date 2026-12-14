@@ -1,14 +1,39 @@
 mainmenu "EASNFW-CLOUD"
 
+config EASNFW_CLOUD
+	bool
+	default y
+
 config EASNFW_IMG_TYPE_VERIF
 	bool "Enable verification instrumentation"
 	default n
+
+config EASNFW_VERIF_FAIL_MODEM_INIT
+	bool "Inject a modem initialization failure"
+	depends on EASNFW_IMG_TYPE_VERIF
+	default n
+	help
+	  Prevent modem initialization to verify image rollback.
 
 config EASNFW_VERIF_UPLOAD_RECEIVER
 	bool
 	depends on EASNFW_IMG_TYPE_VERIF
 	default y
 
+config EASNFW_CONNECTIVITY_STACK_SIZE
+	int "Connectivity service stack size"
+	default 2048
+
+config EASNFW_CONNECTIVITY_PRIORITY
+	int "Connectivity service thread priority"
+	default 5
+
+config EASNFW_CONNECTIVITY_RETRY_SECONDS
+	int "Connectivity setup and UTC retry interval"
+	range 1 3600
+	default 60
+
 rsource "../../shared/ifl/Kconfig"
+rsource "../../shared/error_handling/Kconfig"
 
 source "Kconfig.zephyr"

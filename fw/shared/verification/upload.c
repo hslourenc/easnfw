@@ -116,8 +116,9 @@ void verification_upload_thread_entry(void *arg1, void *arg2, void *arg3)
 	ARG_UNUSED(arg3);
 	for (;;) {
 		k_sem_take(&upload_work_sem, K_FOREVER);
-		err = upgrade_job ? fw_upgrade_request() :
-			fw_upgrade_write(job_offset, job_data, job_len);
+		err = upgrade_job ? fw_upgrade_request(FW_UPGRADE_OWNER_VERIFICATION) :
+			fw_upgrade_write(FW_UPGRADE_OWNER_VERIFICATION, job_offset,
+					 job_data, job_len);
 		k_mutex_lock(&upload_mutex, K_FOREVER);
 		if (err != 0) {
 			current.phase = VERIFICATION_UPLOAD_FAILED;

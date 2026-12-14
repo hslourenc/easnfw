@@ -117,6 +117,66 @@ int ifl_fw_info_decode(const uint8_t *payload, size_t payload_len,
 	return 0;
 }
 
+int ifl_cloud_status_encode(const struct cloud_connectivity_status *status,
+			    uint8_t *output, size_t capacity)
+{
+	uint32_t error;
+	uint64_t utc;
+
+	if (status == NULL || output == NULL ||
+	    status->state < CLOUD_CONNECTIVITY_NOT_STARTED ||
+	    status->state > CLOUD_CONNECTIVITY_MODEM_ERROR ||
+	    status->error > 0 || status->utc_ms < 0 ||
+	    (!status->utc_valid && status->utc_ms != 0)) {
+		return -EINVAL;
+	}
+	if (capacity < IFL_CLOUD_STATUS_SIZE) {
+		return -ENOSPC;
+	}
+	output[0] = 1;
+	output[1] = (uint8_t)status->state;
+	output[2] = status->utc_valid;
+	error = (uint32_t)status->error;
+	utc = (uint64_t)status->utc_ms;
+	for (size_t i = 0; i < 4; ++i) {
+		output[3 + i] = (uint8_t)(error >> (8 * i));
+	}
+	for (size_t i = 0; i < 8; ++i) {
+		output[7 + i] = (uint8_t)(utc >> (8 * i));
+	}
+	return 0;
+}
+
+int ifl_cloud_status_decode(const uint8_t *payload, size_t length,
+			    struct cloud_connectivity_status *status)
+{
+	uint32_t error = 0;
+	uint64_t utc = 0;
+
+	if (payload == NULL || status == NULL) {
+		return -EINVAL;
+	}
+	if (length != IFL_CLOUD_STATUS_SIZE || payload[0] != 1 ||
+	    payload[1] > CLOUD_CONNECTIVITY_MODEM_ERROR || payload[2] > 1) {
+		return -EBADMSG;
+	}
+	for (size_t i = 0; i < 4; ++i) {
+		error |= (uint32_t)payload[3 + i] << (8 * i);
+	}
+	for (size_t i = 0; i < 8; ++i) {
+		utc |= (uint64_t)payload[7 + i] << (8 * i);
+	}
+	if ((error != 0 && error < 0x80000000U) || utc > INT64_MAX ||
+	    (payload[2] == 0 && utc != 0)) {
+		return -EBADMSG;
+	}
+	status->state = (enum cloud_connectivity_state)payload[1];
+	status->error = error == 0 ? 0 : (int32_t)(-1 - (int32_t)(UINT32_MAX - error));
+	status->utc_valid = payload[2] != 0;
+	status->utc_ms = (int64_t)utc;
+	return 0;
+}
+
 static uint16_t crc_update(uint16_t crc, uint8_t byte)
 {
 	crc ^= (uint16_t)byte << 8;
@@ -585,5 +645,25 @@ enum ifl_tx_request_status ifl_transmit_async(const struct ifl_tx_params *params
 		return IFL_TX_REQ_STATUS_MSGQ_PUT_TIMEOUT;
 	}
 	return IFL_TX_REQ_STATUS_SUCCESS;
+}
+
+int ifl_cloud_status_get(struct cloud_connectivity_status *status,
+			 struct ifl_tx_result *result)
+{
+	const struct ifl_tx_params params = {
+		.command = IFL_CMD_CLOUD_STATUS,
+		.max_attempts = CONFIG_IFL_CMD_FW_INFO_MAX_ATTEMPTS,
+		.wait_for_response = true,
+		.response_timeout_ms = CONFIG_IFL_CMD_FW_INFO_RESPONSE_TIMEOUT,
+	};
+
+	if (status == NULL || result == NULL) {
+		return -EINVAL;
+	}
+	if (ifl_transmit_sync(&params, result) != IFL_TX_REQ_STATUS_SUCCESS ||
+	    !result->cmd_acked || !result->cmd_accepted || result->response_timed_out) {
+		return -EIO;
+	}
+	return ifl_cloud_status_decode(result->response, result->response_len, status);
 }
 #endif

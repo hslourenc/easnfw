@@ -26,12 +26,16 @@ import verification_cases
 CASES = tuple(f"easnfw-common-req-001-tc-{i:03d}" for i in range(1, 5))
 CLOUD_CASES = tuple(f"easnfw-common-req-001-tc-{i:03d}" for i in range(5, 9))
 CLOUD_KINDS = ("unsigned", "wrong-key", "bad-magic", "valid")
+CONFIRMATION_CASES = tuple(f"easnfw-common-req-024-tc-{i:03d}" for i in range(1, 5))
 CANDIDATE_VERSION = "1.2.3-mcubootreq001"
 PROMPT = b"uart:~$ "
 RESET_EVENT = b"EASNFW-CLI:EVT:BEGIN EVTNAME=EASNFW-SENSOR_Reset EASNFW-CLI:EVT:END"
 RESPONSE = re.compile(
     rb"EASNFW-CLI:RSP:BEGIN CMD=(\S+) STATUS=([01])"
     rb"(?: RSPDATA=(\S+))? EASNFW-CLI:RSP:END"
+)
+RESET_OUTCOME = re.compile(
+    rb"(?P<response>" + RESPONSE.pattern + rb")|(?P<boot>" + re.escape(RESET_EVENT) + rb")"
 )
 ANSI = re.compile(rb"\x1b\[[0-9;?]*[ -/]*[@-~]")
 RUNS = Path(__file__).parent / "runs"
@@ -50,8 +54,9 @@ class Shell:
             self.transcript.flush()
         self.port.write(command.encode("ascii") + b"\r")
 
-    def _wait(self, pattern: re.Pattern[bytes], description: str) -> re.Match[bytes]:
-        deadline = time.monotonic() + self.timeout
+    def _wait(self, pattern: re.Pattern[bytes], description: str,
+              timeout: float | None = None) -> re.Match[bytes]:
+        deadline = time.monotonic() + (self.timeout if timeout is None else timeout)
         while time.monotonic() < deadline:
             self.buffer = ANSI.sub(b"", self.buffer)
             match = pattern.search(self.buffer)
@@ -69,8 +74,22 @@ class Shell:
         raise TimeoutError(f"timed out waiting for {description}")
 
     def sync(self) -> None:
-        self._send("")
-        self._wait(re.compile(re.escape(PROMPT)), "shell prompt")
+        deadline = time.monotonic() + self.timeout
+        while True:
+            self._send("")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("timed out waiting for shell prompt")
+            try:
+                self._wait(re.compile(re.escape(PROMPT)), "shell prompt", min(1, remaining))
+                return
+            except TimeoutError:
+                if time.monotonic() >= deadline:
+                    raise
+
+    def wait_sensor_reboot(self) -> None:
+        self._wait(re.compile(re.escape(RESET_EVENT)), "sensor reset event")
+        self.sync()
 
     def command(self, command: str, *, wait_prompt: bool = True) -> str | None:
         self._send(command)
@@ -85,9 +104,23 @@ class Shell:
         return data.decode("ascii") if data is not None else None
 
     def reset(self) -> None:
-        self.command("reset sensor", wait_prompt=False)
-        self._wait(re.compile(re.escape(RESET_EVENT)), "sensor reset event")
-        self.sync()
+        for _ in range(3):
+            self._send("reset sensor")
+            outcome = self._wait(RESET_OUTCOME, "sensor reset response")
+            if outcome.group("boot") is not None:
+                print("EASNFW-SENSOR rebooted before the reset response; retrying.",
+                      file=sys.stderr, flush=True)
+                self.sync()
+                continue
+            response = RESPONSE.fullmatch(outcome.group("response"))
+            if response is None or response.group(1) != b"reset":
+                raise RuntimeError("unexpected shell response to reset sensor")
+            if response.group(2) != b"0":
+                raise RuntimeError("shell command failed: reset")
+            self._wait(re.compile(re.escape(RESET_EVENT)), "sensor reset event")
+            self.sync()
+            return
+        raise RuntimeError("sensor rebooted before every reset response")
 
     def version(self, target: str = "sensor") -> str:
         version = self.command(f"print_fw_ver {target}")
@@ -117,6 +150,53 @@ def select_port(requested: str | None) -> str:
     return ports[0]
 
 
+def check_confirmation(shell: Shell, case: str, original: str, candidate_version: str) -> None:
+    index = CONFIRMATION_CASES.index(case)
+    target = "cloud" if index >= 2 else "sensor"
+    failure = index % 2 == 0
+    deadline = time.monotonic() + 60
+    if failure:
+        while True:
+            if target == "sensor":
+                ready = (shell.command("sensors_status") == "ready" and
+                         shell.command("cloud_readiness_status") == "start_failed")
+            else:
+                status = verification_cases.fields(shell.command("cloud_status"))
+                ready = status.get("state") == "6" and status.get("error") == "-5"
+            if ready:
+                break
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"{target} startup failure was not observed")
+            time.sleep(0.5)
+
+    while True:
+        try:
+            shell.command(f"fw_img_data {target} 00000000 0")
+            written = True
+        except RuntimeError as exc:
+            if str(exc) != "shell command failed: fw_img_data":
+                raise
+            written = False
+        if written == (not failure):
+            break
+        if failure:
+            raise RuntimeError("unconfirmed image allowed a secondary-slot write")
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"{target} image did not allow a secondary-slot write")
+        time.sleep(0.5)
+
+    if target == "cloud":
+        shell.command("reset cloud")
+        actual = shell.version("cloud")
+    else:
+        shell.reset()
+        actual = shell.version()
+    expected = original if failure else candidate_version
+    if actual != expected:
+        raise RuntimeError(f"expected version {expected} after reset, got {actual}")
+    print(f"Version after confirmation check: {actual}", flush=True)
+
+
 def run_case(shell: Shell, case: str, image: bytes, candidate_version: str) -> None:
     if not image:
         raise ValueError("candidate image is empty")
@@ -124,7 +204,7 @@ def run_case(shell: Shell, case: str, image: bytes, candidate_version: str) -> N
         raise ValueError("candidate image does not contain the expected version string")
     print("Resetting EASNFW-SENSOR before the test case.", flush=True)
     shell.reset()
-    cloud = case in CLOUD_CASES
+    cloud = case in (*CLOUD_CASES, *CONFIRMATION_CASES[2:])
     target = "cloud" if cloud else "sensor"
     component = f"EASNFW-{target.upper()}"
     before = shell.version("cloud") if cloud else shell.version()
@@ -144,18 +224,21 @@ def run_case(shell: Shell, case: str, image: bytes, candidate_version: str) -> N
     else:
         shell.reset()
         after = shell.version()
-    expected = candidate_version if case in (CASES[3], CLOUD_CASES[3]) else before
+    expected = candidate_version if case in (CASES[3], CLOUD_CASES[3],
+                                               *CONFIRMATION_CASES) else before
     print(f"{component} version after upgrade: {after}; expected: {expected}",
           flush=True)
     if after != expected:
         raise RuntimeError(f"expected version {expected}, got {after}")
+    if case in CONFIRMATION_CASES:
+        check_confirmation(shell, case, before, candidate_version)
 
 
 def run_single(args, command, parent=None):
     if args.case in (*verification_cases.CASES, verification_cases.FAULT_CASE):
         return run_verification_single(args, command, parent)
     image_path = args.image or Path(__file__).parent / "build/candidates" / f"{args.case}.bin"
-    cloud = args.case in CLOUD_CASES
+    cloud = args.case in (*CLOUD_CASES, *CONFIRMATION_CASES[2:])
     device_id = args.cloud_device_id if cloud else args.device_id
     report = {
         "command": shlex.join(command),
@@ -216,7 +299,13 @@ def run_single(args, command, parent=None):
         if not args.skip_case_prep:
             report["case_preparation"] = "failed"
             print(f"Running case-specific preparation: {args.case}.", flush=True)
-            if cloud:
+            if args.case in CONFIRMATION_CASES:
+                index = CONFIRMATION_CASES.index(args.case)
+                kind = "startup-failure" if index % 2 == 0 else "valid"
+                candidate.prepare(kind, image_path, args.candidate_version,
+                                  args.image is not None, log_dir=run_dir,
+                                  component="cloud" if cloud else "sensor")
+            elif cloud:
                 kind = CLOUD_KINDS[CLOUD_CASES.index(args.case)]
                 candidate.prepare(kind, image_path, args.candidate_version,
                                   args.image is not None, log_dir=run_dir,
@@ -361,7 +450,8 @@ def run_verification_single(args, command, parent=None):
                     shell.sync()
                     shell.reset()
                     verification_cases.run(shell, args.case, sensor_version,
-                                           cloud_version, args.cloud_device_id)
+                                           cloud_version, args.cloud_device_id,
+                                           args.readiness_timeout)
                 report["result"] = "passed"
             except (OSError, ValueError, RuntimeError, TimeoutError,
                     subprocess.CalledProcessError) as exc:
@@ -370,8 +460,22 @@ def run_verification_single(args, command, parent=None):
             finally:
                 if not args.skip_post:
                     report["post_execution"] = "failed"
-                    targets = (("sensor", "cloud") if args.case == verification_cases.FAULT_CASE
-                               else ("sensor",) if args.case.endswith("-001") else ("cloud",))
+                    targets = (("sensor", "cloud") if args.case in verification_cases.DEBUG_DELIVERY_CASES
+                               or args.case in verification_cases.FATAL_DIAGNOSTIC_CASES
+                               or args.case in verification_cases.RESET_FATAL_CASES
+                               or args.case in (
+                                   verification_cases.FAULT_CASE,
+                                   verification_cases.SENSOR_DELIVERY_CASE,
+                                   verification_cases.SENSOR_POWER_ON_CASE,
+                                   verification_cases.SENSOR_PERIODIC_CASE)
+                               else ("cloud",) if args.case in verification_cases.CLOUD_STATUS_CASES
+                               or args.case == verification_cases.CLOUD_POWER_ON_CASE
+                               or args.case == verification_cases.DIAGNOSTIC_CONTEXT_CASES[1]
+                               else ("sensor",) if args.case.startswith("easnfw-sensor-")
+                               or args.case.endswith("-001")
+                               or args.case in (verification_cases.DIAGNOSTIC_CONTEXT_CASES[0],
+                                                verification_cases.DIAGNOSTIC_CONTEXT_CASES[2])
+                               else ("cloud",))
                     try:
                         with serial.Serial(port_name, 115200, timeout=0.1) as port:
                             shell = Shell(port, args.timeout, transcript)
@@ -476,7 +580,8 @@ def run_all(args, command):
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("case", choices=(*CASES, *CLOUD_CASES, *verification_cases.CASES,
+    parser.add_argument("case", choices=(*CASES, *CLOUD_CASES, *CONFIRMATION_CASES,
+                                        *verification_cases.CASES,
                                         verification_cases.FAULT_CASE,
                                         "all", "all-cloud", "all-requirements"),
                         type=str.lower)
@@ -484,6 +589,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--image", type=Path, help="candidate image binary")
     parser.add_argument("--candidate-version")
     parser.add_argument("--timeout", type=float)
+    parser.add_argument("--readiness-timeout", type=float, default=900,
+                        help="seconds to wait for LTE and UTC readiness (default: 900)")
     parser.add_argument("--device-id", help="SENSOR debug probe serial number for flashing")
     parser.add_argument("--cloud-device-id", help="EASNFW-CLOUD debug probe serial number for flashing")
     parser.add_argument("--common-prep", action="store_true",
@@ -501,7 +608,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.candidate_version is None:
         args.candidate_version = CANDIDATE_VERSION
     if args.timeout is None:
-        args.timeout = (120 if args.case in (*CLOUD_CASES, *verification_cases.CASES,
+        args.timeout = (120 if args.case in (*CLOUD_CASES, *CONFIRMATION_CASES[2:],
+                                             *verification_cases.CASES,
                                              verification_cases.FAULT_CASE,
                                              "all-cloud", "all-requirements") else 30)
     command = sys.argv if argv is None else ["easnfwcli", *argv]

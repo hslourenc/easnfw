@@ -10,6 +10,38 @@ and objects such as threads, queues and semaphores in :doc:`objects`.
 Initialization
 ==============
 
+.. _easnfw_common_req_020:
+
+EASNFW-COMMON-REQ-020: NVS Initialization
+-----------------------------------------
+
+Context
+^^^^^^^
+
+The NVS module uses the ``storage_partition`` flash partition. Its initialization
+result is independent of the IFL initialization result.
+
+Requirement Statement
+^^^^^^^^^^^^^^^^^^^^^
+
+When the application is booted, the Initialization module shall:
+
+#. initialize the NVS module before initializing the Error Handling module
+#. if NVS initialization fails, log the failure and, if Error Handling module
+   initialization succeeds, report ``ERR_NVS_INIT_FAILED`` to the Error
+   Handling module
+#. if Error Handling module initialization succeeds, continue with IFL
+   initialization
+#. if NVS initialization failed and Error Handling module initialization
+   succeeded, return the NVS initialization error
+
+Verification
+^^^^^^^^^^^^
+
+Native initialization tests check successful initialization order and error
+reporting when the simulated NVS partition cannot be mounted.
+:ref:`easnfw_common_req_020_test_cases` checks successful mounts on the boards.
+
 .. _easnfw_common_req_011:
 
 EASNFW-COMMON-REQ-011: Error Handling Module Initialization
@@ -29,6 +61,103 @@ The :ref:`easnfw_common_req_011_test_cases` inspect the Error Handling Queue
 configuration and Error Handling Thread state after initialization. They do
 not exercise a queue initialization failure or prove subsequent thread
 behavior. The EASNFW-CLOUD case requires an operational IFL connection.
+
+.. _easnfw_common_req_021:
+
+EASNFW-COMMON-REQ-021: Fatal Error Latching and Reset
+------------------------------------------------------
+
+Context
+^^^^^^^
+
+The fatal errors recoverable by reset are ``ERR_IFL_INIT_FAILED``,
+``ERR_IFL_RX_UART_ENABLE_FAILED``, ``ERR_MASS_STORAGE_INIT_FAILED`` and
+``ERR_SENSORS_INIT_FAILED`` and ``ERR_ACQUISITION_FAILED``.
+``ERR_NVS_INIT_FAILED`` and ``ERR_ACQUISITION_BLOCKED`` are fatal and not
+recoverable by reset. Other currently defined errors are nonfatal.
+
+The fatal signal is separate from the bounded Error Handling Queue. The first
+fatal error reported in a boot determines the recovery action; later fatal
+errors are coalesced. In verification images, a genuine fatal error takes
+precedence over an injected fatal error. The reset history contains the last five
+application-triggered reset uptimes and their most recent cause, persisted as
+one versioned, integrity-checked NVS entry. The diagnostic snapshot records
+the first fatal error, uptime and IFL initialization status. EASNFW-SENSOR
+also records mass-storage, sensors, initial cloud-readiness and acquisition-stop
+states; EASNFW-CLOUD records connectivity state, error, UTC validity and any
+status-query error. Legacy snapshots without component state remain readable.
+The states are sampled individually after the reset decision and may change
+concurrently; they are not an atomic image of the instant the error occurred.
+The snapshot is local to the reporting firmware. The debug publication paths
+are described in :ref:`easnfw_sensor_req_013` and :ref:`easnfw_cloud_req_006`.
+
+An absent history is treated as a first boot. NVS can discard an invalid
+entry or expose an older valid entry after corruption, so a lost or rolled
+back history cannot always be distinguished from a valid history. The reset
+limit cannot be guaranteed in those cases.
+
+Requirement Statement
+^^^^^^^^^^^^^^^^^^^^^
+
+When a fatal error is reported, the Error Handling module shall:
+
+#. on EASNFW-SENSOR, latch a request to stop acquisition
+#. latch the first fatal error and signal the Error Handling Thread without
+   waiting for Error Handling Queue space
+
+When handling the first latched fatal error, the Error Handling Thread shall:
+
+#. if the error is recoverable by reset and the reset history is valid or
+   absent, permit a reset when fewer than five resets are recorded
+#. otherwise, if the error is recoverable by reset and the history is valid,
+   permit a reset when the current uptime plus the four most recently
+   recorded uptimes exceeds ``CONFIG_BOUNDED_RESET_MIN_INTERVAL``
+#. if a reset is permitted, persist the updated reset history and cause
+   before requesting the reset
+#. if the reset is not permitted, history cannot be read or written, or the
+   error is not recoverable by reset, attempt to persist the diagnostic
+   snapshot and log any persistence failure
+#. attempt to queue the snapshot and persistence result for debug publication,
+   and log a failure to queue it
+
+Verification
+^^^^^^^^^^^^
+
+See :ref:`easnfw_common_req_021_test_cases` for reset-history boundary checks
+live component-state collection and isolated fatal injection on both boards.
+Native tests exercise
+classification, queue saturation, NVS failures, diagnostic corruption and
+legacy snapshot compatibility. The isolated injection uses a separate NVS
+entry and does not modify the product diagnostic entry or reset history.
+
+.. _easnfw_common_req_022:
+
+EASNFW-COMMON-REQ-022: Diagnostic Context Command
+-------------------------------------------------
+
+Context
+^^^^^^^
+
+The context contains the current component-specific state described in
+:ref:`easnfw_common_req_021`; it is not the stored fatal snapshot. The IFL
+response contains format version ``1`` and a component identifier as one byte
+each, followed by four little-endian 32-bit state values. Signed error values
+use two's-complement representation.
+
+Requirement Statement
+^^^^^^^^^^^^^^^^^^^^^
+
+When the IFL Command RX Thread receives ``IFL_CMD_DIAGNOSTIC_CONTEXT``, it shall:
+
+#. reject a request containing a payload
+#. otherwise collect the local diagnostic context and return its encoded state
+#. if the context cannot be encoded, reject the request
+
+Verification
+^^^^^^^^^^^^
+
+:ref:`easnfw_common_req_022_test_cases` exercise both handlers on the boards.
+Native tests exercise request rejection, encoding and response validation.
 
 .. _easnfw_common_req_012:
 
@@ -81,8 +210,8 @@ module shall:
 
    #. update ``g_ifl_init_status`` with the ``ifl_init_status`` failure value
       corresponding to the step that failed
-   #. put a message in the Error Handling Queue containing the
-      ``ERR_IFL_INIT_FAILED`` error without waiting
+   #. report ``ERR_IFL_INIT_FAILED`` to the Error Handling module without
+      waiting
    #. keep transmission request admission closed and, if any IFL threads were
       created, signal the startup gate so that they exit without processing work
    #. activate initialization failure cleanup, synchronized with UART receive
@@ -94,7 +223,8 @@ module shall:
    #. if the UART driver cannot be confirmed to have stopped using a buffer,
       retain the buffer and keep the affected IFL UART operation unavailable
       until a reset or a reinitialization that confirms it is no longer in use
-   #. continue application initialization without resetting either firmware
+   #. return the IFL initialization error to the application, unless an earlier
+      NVS error takes precedence
 
 #. else:
 
@@ -288,6 +418,84 @@ The :ref:`easnfw_common_req_001_test_cases` compare the running version after
 reset for valid and invalid candidate images. They do not directly observe
 MCUboot's validation steps or establish the reason an image was rejected.
 The EASNFW-CLOUD test cases require an operational IFL connection.
+
+.. _easnfw_common_req_023:
+
+EASNFW-COMMON-REQ-023: Secondary Image Slot Protection
+-------------------------------------------------------
+
+Context
+^^^^^^^
+
+The secondary slot can contain a pending candidate or an image needed for
+rollback. MCUboot reports an unconfirmed image if its confirmation state
+cannot be read. The module distinguishes verification and automatic-update
+clients; automatic updates are not yet implemented. Each client serializes
+its own sessions.
+
+Requirement Statement
+^^^^^^^^^^^^^^^^^^^^^
+
+When a secondary-slot write or test-upgrade request is received, the Firmware
+Upgrade module shall:
+
+#. serialize it with other secondary-slot writes and test-upgrade requests
+#. reject it without modifying the slot if MCUboot does not report the running
+   image as confirmed, or reports a pending test, permanent or revert swap
+#. reject it without modifying the slot if the swap state cannot be determined
+#. reject it without modifying the slot if another client owns the upload
+#. if the request is valid and the slot is available, perform the requested
+   operation and return its result
+
+After a client starts an upload, the Firmware Upgrade module shall retain its
+ownership until that client cancels the upload or the firmware resets. A
+cancellation shall fail while the slot is needed for a pending swap or rollback.
+
+Verification
+^^^^^^^^^^^^
+
+The native firmware-upgrade test exercises these rejection paths and checks
+that existing secondary-slot contents remain unchanged, including across
+conflicting upload clients and cancellation. A hardware check
+also verified that an unconfirmed EASNFW-SENSOR image rejects a slot write. The
+:ref:`easnfw_common_req_001_test_cases` exercise normal image uploads and
+test-upgrade requests on hardware.
+
+.. _easnfw_common_req_024:
+
+EASNFW-COMMON-REQ-024: Image Confirmation After Local Initialization
+--------------------------------------------------------------------
+
+Context
+^^^^^^^
+
+An unconfirmed test image is eligible for MCUboot rollback at a subsequent
+reset. Confirmation does not wait for LTE registration or UTC, which depend
+on external services. The fatal state is checked immediately before requesting
+confirmation; an error reported concurrently after that check may still occur.
+
+Requirement Statement
+^^^^^^^^^^^^^^^^^^^^^
+
+After common initialization, mass-storage and sensors initialization, and
+starting EASNFW-CLOUD readiness polling succeed, the EASNFW-SENSOR application
+shall request image confirmation if no fatal error is latched.
+
+After modem initialization, power-on payload queueing and LTE connection setup
+succeed, if common initialization and debug worker startup also succeeded and
+no fatal error is latched, the EASNFW-CLOUD connectivity thread shall request
+image confirmation.
+
+If image confirmation or the fatal-state query fails, the Initialization
+module shall log the failure.
+
+Verification
+^^^^^^^^^^^^
+
+Native startup tests check the local initialization prerequisites and fatal
+state gate. :ref:`easnfw_common_req_024_test_cases` exercise rollback after
+an injected startup failure and confirmation after successful startup on
+each firmware image.
 
 Inter-Firmware Link (IFL)
 =========================
@@ -880,8 +1088,8 @@ processing any later receive event:
    and reception enable with activation of initialization failure cleanup
 #. if enabling the reception failed:
 
-   #. put a message in the Error Handling Queue containing the
-      ``ERR_IFL_RX_UART_ENABLE_FAILED`` error without waiting
+   #. report ``ERR_IFL_RX_UART_ENABLE_FAILED`` to the Error Handling module
+      without waiting
 
 Verification
 ^^^^^^^^^^^^

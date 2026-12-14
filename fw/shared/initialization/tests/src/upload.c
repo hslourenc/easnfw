@@ -1,4 +1,5 @@
 #include "verification/upload.h"
+#include "fw_upgrade/fw_upgrade.h"
 
 #include <errno.h>
 #include <string.h>
@@ -11,8 +12,10 @@ static atomic_t write_count;
 static atomic_t upgrade_count;
 static atomic_t fail_write;
 
-int fw_upgrade_write(size_t offset, const uint8_t *data, size_t length)
+int fw_upgrade_write(enum fw_upgrade_owner owner, size_t offset, const uint8_t *data,
+		     size_t length)
 {
+	zassert_equal(owner, FW_UPGRADE_OWNER_VERIFICATION);
 	ARG_UNUSED(offset);
 	ARG_UNUSED(data);
 	ARG_UNUSED(length);
@@ -22,8 +25,9 @@ int fw_upgrade_write(size_t offset, const uint8_t *data, size_t length)
 	return atomic_cas(&fail_write, 1, 0) ? -EIO : 0;
 }
 
-int fw_upgrade_request(void)
+int fw_upgrade_request(enum fw_upgrade_owner owner)
 {
+	zassert_equal(owner, FW_UPGRADE_OWNER_VERIFICATION);
 	atomic_inc(&upgrade_count);
 	return 0;
 }

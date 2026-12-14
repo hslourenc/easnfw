@@ -20,6 +20,13 @@ config EASNFW_IMG_TYPE_VERIF
 
 endchoice
 
+config EASNFW_VERIF_FAIL_READINESS_START
+	bool "Inject a readiness startup failure"
+	depends on EASNFW_IMG_TYPE_VERIF
+	default n
+	help
+	  Prevent readiness polling from starting to verify image rollback.
+
 config EASNFW_TRACK_LEN_SECONDS
 	int "Audio track duration (seconds)"
 	default 60
@@ -29,16 +36,6 @@ config EASNFW_INTER_TRACK_INTERVAL_SECONDS
 	int "Interval between audio tracks (seconds)"
 	default 840
 	range 0 86400
-
-config EASNFW_MAX_RECOVERY_RESETS
-	int "Reset-history capacity"
-	default 5
-	range 1 32
-
-config EASNFW_RECOVERY_RESET_WINDOW_SECONDS
-	int "Recovery reset stability window (seconds)"
-	default 120
-	range 1 86400
 
 config EASNFW_UTC_SYNC_RETRY_SECONDS
 	int "Retry interval while waiting for UTC synchronization (seconds)"
@@ -99,5 +96,6 @@ config EASNFW_IFL_UART_RX_RING_BUF_SIZE
 endif # EASNFW_IFL_UART
 
 rsource "../../shared/ifl/Kconfig"
+rsource "../../shared/error_handling/Kconfig"
 
 source "Kconfig.zephyr"

@@ -1,0 +1,31 @@
+mainmenu "Record storage test"
+
+config EASNFW_AUDIO_SAMPLE_RATE_HZ
+	int
+	default 48000
+
+config EASNFW_AUDIO_SAMPLES_PER_BLOCK
+	int
+	default 1536
+
+config EASNFW_UTC_SYNC_RETRY_SECONDS
+	int
+	default 1
+
+config EASNFW_TRACK_LEN_SECONDS
+	int
+	default 1
+
+config EASNFW_INTER_TRACK_INTERVAL_SECONDS
+	int
+	default 2
+
+config IFL_CMD_FW_INFO_MAX_ATTEMPTS
+	int
+	default 3
+
+config IFL_CMD_FW_INFO_RESPONSE_TIMEOUT
+	int
+	default 1000
+
+source "Kconfig.zephyr"

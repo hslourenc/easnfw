@@ -18,6 +18,24 @@ EASNFW-CLI is a PC command-line tool that acts as a bridge between the user and
 EASNFW-SENSOR-SHELL, orchestrating the execution of test cases and other tasks
 that require interaction with EASNFW-SENSOR.
 
+.. warning::
+
+   The EASNFW-CLOUD simulated-delivery IFL endpoint is used for power-on
+   payloads and automatic record delivery. After a simulated acknowledgment,
+   EASNFW-SENSOR removes the version 2 product record, even though no cloud copy
+   exists. Verification images do not automatically deliver product records;
+   their cases use disposable records. The endpoint accepts bounded blocks
+   only while LTE-M is registered and acknowledges a complete stream after
+   checking its CRC32.
+   The endpoint keeps its state and latest block in RAM, does not retain a
+   complete payload and does not send it to a cloud platform. Its acknowledgment
+   is not evidence of a real cloud copy. The native tests use the same endpoint
+   implementation.
+
+The Nordic date-time library may query the SDK's public NTP servers
+``ntp.uio.no`` and ``time.google.com`` over LTE-M when cellular time is
+unavailable. These queries are not part of the simulated cloud backend.
+
 The intended typical interaction between EASNFW-CLI and EASNFW-SENSOR-SHELL
 flows as follows.
 
@@ -151,9 +169,16 @@ Currently supported ``CASE`` values:
   run. ``CASE-SPECIFIC-OPTIONS`` cannot be used with ``all``.
 * ``all-cloud``: runs EASNFW-CLOUD cases 005 through 008 with the same option
   handling as ``all``.
-* ``easnfw-common-req-002-tc-001`` through
-  ``easnfw-common-req-019-tc-002``: the non-MCUboot common requirement cases.
-* ``all-requirements``: runs those non-MCUboot cases in requirement order.
+* ``easnfw-common-req-024-tc-001`` through ``easnfw-common-req-024-tc-004``:
+  :ref:`startup-failure rollback and healthy confirmation cases
+  <easnfw_common_req_024_test_cases>` for each firmware.
+  Their failure candidates enable ``CONFIG_EASNFW_VERIF_FAIL_READINESS_START``
+  or ``CONFIG_EASNFW_VERIF_FAIL_MODEM_INIT`` respectively; these options depend
+  on verification instrumentation.
+* The implemented non-MCUboot common, EASNFW-SENSOR and EASNFW-CLOUD
+  requirement cases in :doc:`test_cases`.
+* ``all-requirements``: runs the non-MCUboot cases; it does not run the
+  image-installation cases above.
 * ``ifl-faults``: exercises and checks reply loss, retry exhaustion, receive
   chunk loss and subsequent communication on both firmwares.
 
@@ -195,8 +220,8 @@ and verifies the restored version. A failed version check does not prevent an
 attempt to restore. This relies on versions uniquely identifying builds;
 matching versions alone do not prove that the images are identical. Flashing
 modifies the selected board's firmware. EASNFW-CLOUD cases also require a
-working IFL connection and an EASNFW-SENSOR verification image. EASNFW-CLOUD
-execution and restoration have not yet been verified on hardware.
+working IFL connection and an EASNFW-SENSOR verification image. The
+EASNFW-CLOUD REQ-001 cases have been verified end-to-end on hardware.
 
 Non-MCUboot cases use the versions in both retained verification builds as
 their expected versions. They reset EASNFW-SENSOR before each case and check
@@ -223,6 +248,7 @@ probe and board must support that operation.
    * ``easnfw-common-req-001-tc-003`` (:ref:`easnfw_common_req_001_tc_003`)
    * ``easnfw-common-req-001-tc-004`` (:ref:`easnfw_common_req_001_tc_004`)
    * ``easnfw-common-req-001-tc-005`` through ``easnfw-common-req-001-tc-008``
+   * ``easnfw-common-req-024-tc-001`` through ``easnfw-common-req-024-tc-004``
 
 * ``--candidate-version VERSION``: set the expected application version in the
   candidate image. Supported on test cases:
@@ -232,10 +258,11 @@ probe and board must support that operation.
    * ``easnfw-common-req-001-tc-003`` (:ref:`easnfw_common_req_001_tc_003`)
    * ``easnfw-common-req-001-tc-004`` (:ref:`easnfw_common_req_001_tc_004`)
    * ``easnfw-common-req-001-tc-005`` through ``easnfw-common-req-001-tc-008``
+   * ``easnfw-common-req-024-tc-001`` through ``easnfw-common-req-024-tc-004``
 
   The default is ``1.2.3-mcubootreq001``; this override is only needed when
   using a custom image whose version differs from that value. It validates the
-  candidate image and, for EASNFW-COMMON-REQ-001-TC-004, the version reported after reboot.
+  candidate image and the expected version after a successful test upgrade.
 
 The CLI returns a nonzero exit status on a preparation, test, communication,
 or post-execution failure.
@@ -492,6 +519,64 @@ actually filling the queue. An armed injection remains active until a chunk is
 received or the firmware resets. A dropped chunk may make the next command fail
 or require retries; later frames exercise parser resynchronization.
 
+``record_storage_test``
+-----------------------
+
+``record_storage_test`` writes, scans, reads and removes a disposable record in
+the verification namespace described in :ref:`record_storage_objects`. It
+reports ``verified`` only if those operations succeed. Files from previous
+boots are not removed.
+
+``record_delivery_test``
+------------------------
+
+``record_delivery_test`` sends a disposable verification record to the
+simulated backend over IFL, checks that the record remains locally, then
+repeats delivery with removal after acknowledgment. EASNFW-CLOUD must be
+registered on LTE-M. A successful response does not indicate a real cloud
+delivery.
+
+``cloud_power_on_status``
+-------------------------
+
+``cloud_power_on_status`` reports the EASNFW-CLOUD simulated power-on payload
+state: ``0`` not queued, ``1`` pending or ``2`` acknowledged. Acknowledgment
+does not indicate a real cloud delivery.
+
+``sensor_power_on_status``
+--------------------------
+
+``sensor_power_on_status`` reports the EASNFW-SENSOR power-on payload state
+using the same values. It remains not queued until LTE-M and UTC readiness
+have been observed.
+
+``record_capture_test``
+-----------------------
+
+``record_capture_test`` captures and validates a one-second disposable
+record in the verification namespace. ``record_capture_test full`` uses
+``CONFIG_EASNFW_TRACK_LEN_SECONDS`` instead. The timestamp is synthetic; these
+commands do not check UTC readiness. They report the sample count, sample rate
+and duration, and remove the record after successful capture. Increase
+``--timeout`` if the configured duration exceeds the EASNFW-CLI timeout.
+
+``periodic_capture_test``
+-------------------------
+
+``periodic_capture_test`` uses the periodic acquisition path and current
+EASNFW-CLOUD UTC to capture one full-length disposable record, then removes
+it. Automatic product acquisition is disabled in verification images.
+
+``cloud_readiness_status``
+--------------------------
+
+``cloud_readiness_status`` reports ``not_started``, ``waiting`` or ``ready``
+for the initial EASNFW-CLOUD readiness milestone. ``ready`` remains latched
+until reset and does not indicate current connectivity or completed startup.
+The startup-failure candidate reports ``start_failed`` after injecting its
+verification-only readiness-start error.
+The corresponding EASNFW-CLI case uses ``--readiness-timeout``.
+
 ``error_handling_status``
 -------------------------
 
@@ -518,6 +603,136 @@ Thread is running. On success, the response contains ``ready`` in ``RSPDATA``.
 
 The ``cloud`` option requires a working IFL connection and an EASNFW-CLOUD
 verification image built with ``verif.conf``.
+
+``fatal_status`` and ``diagnostic_status``
+------------------------------------------
+
+``fatal_status`` reports the EASNFW-SENSOR error latched during the current
+boot, or ``none``. ``diagnostic_status`` reads the last validated local
+diagnostic snapshot, reporting its error, uptime, IFL initialization and
+component states, or ``none`` if no snapshot exists. A legacy snapshot has
+component ``0`` and no component state. An NVS read or integrity failure
+makes the command fail. These commands do not inspect EASNFW-CLOUD.
+
+``diagnostic_context FW``
+-------------------------
+
+Reports the current state used when collecting a fatal diagnostic snapshot;
+it does not read or write NVS or inject a fatal error. ``FW`` is ``sensor``,
+``cloud`` or ``peer-sensor``. The ``cloud`` option requests EASNFW-CLOUD's
+state over IFL. The ``peer-sensor`` option asks an EASNFW-CLOUD verification
+image to request EASNFW-SENSOR's state over IFL.
+
+``reset_policy_test``
+---------------------
+
+``reset_policy_test FW`` tests reset-history boundaries and corrupted history
+handling in RAM, without writing NVS or triggering a reset. ``FW`` is
+``sensor`` or ``cloud``. The ``cloud`` option requires a working IFL and an
+EASNFW-CLOUD verification image.
+
+``fatal_reset_test``
+--------------------
+
+``fatal_reset_test FW ACTION`` accepts ``sensor`` or ``cloud`` for ``FW`` and
+``inject``, ``status`` or ``clear`` for ``ACTION``. Injection reports a
+reset-recoverable fatal error through the normal error-handling path, but uses
+an isolated NVS reset history. Status reports the phase, per-boot token, history
+count and either the last error or an injection failure. Phases ``0`` through
+``3`` mean idle, history present, pending and failed, respectively. Cleanup is
+rejected while injection is pending. A pre-existing test history is not
+overwritten; investigate it before clearing it. If an injection response is
+lost, inspect the test status before retrying or clearing it. A genuine fatal
+error takes precedence if observed before the recovery-reset decision.
+
+``peer_stop_test`` and ``acquisition_status``
+---------------------------------------------
+
+``peer_stop_test`` asks EASNFW-CLOUD to issue its acquisition-stop request.
+``acquisition_status`` reports ``ready`` or ``stopped`` on EASNFW-SENSOR.
+The stop is latched until EASNFW-SENSOR resets; the EASNFW-CLI case resets it
+after the check. The peer test requires a working IFL and an EASNFW-CLOUD
+verification image.
+
+``debug_delivery_test FW`` and ``debug_delivery_status``
+--------------------------------------------------------
+
+``debug_delivery_test`` queues a synthetic fatal snapshot originating from
+``sensor`` or ``cloud``. It does not report a real error, stop acquisition,
+reset either firmware or write NVS. It uses the production debug aggregation
+and simulated delivery path. ``debug_delivery_status`` reports whether the
+synthetic event has been acknowledged and, if so, its source, peer-context
+availability, payload check and peer error. Both commands require working IFL
+and an EASNFW-CLOUD verification image; simulated acknowledgment also requires
+LTE-M registration. No cloud copy is created.
+
+``fatal_test FW ACTION`` and ``fatal_delivery_status``
+-------------------------------------------------------
+
+``fatal_test`` accepts ``sensor`` or ``cloud`` for ``FW`` and ``inject``,
+``status`` or ``clear`` for ``ACTION``. Injection reports the non-reset
+``ERR_ACQUISITION_BLOCKED`` through the real fatal handling path and stores
+its snapshot in a separate verification NVS entry. It does not write the
+product diagnostic entry or reset history. A genuine fatal error takes
+precedence over the injection. Status reports ``none``, ``pending`` or the
+stored error, component, uptime and acquisition-stop state. Cleanup is
+rejected while the injected diagnostic is still being handled.
+
+``fatal_delivery_status`` reports whether EASNFW-CLOUD acknowledged the
+injected event through the simulated backend and whether peer context and
+persistence succeeded. Both firmwares need verification images and a working
+IFL; simulated delivery also requires LTE-M registration. The fatal stop
+remains latched until the affected firmware resets. Reset EASNFW-SENSOR after
+an EASNFW-CLOUD injection because the peer-stop request also stops acquisition.
+
+``nvs_status``
+--------------
+
+``nvs_status FW`` checks whether the NVS partition was mounted on ``FW``,
+which is ``sensor`` or ``cloud``. On success, the response contains ``ready``
+in ``RSPDATA``. The ``cloud`` option requires a working IFL connection and an
+EASNFW-CLOUD verification image.
+
+``mass_storage_status``
+-----------------------
+
+``mass_storage_status`` checks whether EASNFW-SENSOR mounted the existing
+SD filesystem. On success, the response contains ``ready`` in ``RSPDATA``.
+It reports ``pending`` before the mount attempt finishes and fails if mounting
+fails. The firmware does not format the SD card.
+
+``sensors_status``
+------------------
+
+``sensors_status`` reports ``pending`` before sensor initialization finishes
+and ``ready`` on success. It fails if initialization fails. It checks I2S
+configuration, not whether the microphone is producing a signal.
+
+``environment_sample``
+----------------------
+
+``environment_sample`` fetches temperature in milli-degrees Celsius, pressure
+in pascals, relative humidity in milli-percent and gas resistance in ohms.
+Gas resistance is not a VOC concentration.
+
+``audio_sample``
+----------------
+
+``audio_sample`` captures one PCM16 microphone block after discarding the
+startup blocks, then stops capture. It reports the sample count, expected
+block size and absolute peak; it does not write an SD record.
+
+``cloud_status``
+----------------
+
+``cloud_status`` requests EASNFW-CLOUD's current connectivity status over IFL.
+``state`` is 0 for not started, 1 for starting, 2 for searching, 3 for
+registered, 4 for denied, 5 for disconnected and 6 for modem setup error.
+``error`` is the most recent setup error or zero. ``utc_valid`` indicates
+whether ``utc_ms`` contains a Unix-epoch UTC timestamp in milliseconds.
+The connectivity command is available in normal firmware; this shell command
+is available in verification images only. The EASNFW-CLI readiness case
+waits up to 900 seconds by default; ``--readiness-timeout`` overrides this.
 
 ``fw_img_data``
 ---------------
@@ -552,6 +767,8 @@ secondary slot.
 The first fragment must have offset zero; it erases the secondary slot.
 Subsequent fragments must be contiguous and must not overlap the MCUboot
 trailer, which is supposed to be updated through Zephyr's mcuboot API.
+Writes are rejected while the running image is unconfirmed or a swap is
+pending, so they cannot overwrite a rollback or pending image.
 The ``cloud`` option requires a working IFL connection and an EASNFW-CLOUD
 verification image. If either firmware resets during an upload, restart it
 from offset zero. An error may mean that a flash operation completed but its
@@ -583,8 +800,9 @@ reset.
 * ``sensor``: EASNFW-SENSOR
 * ``cloud``: EASNFW-CLOUD
 
-The upgrade is requested as a test upgrade; the application confirms the
-running image when it starts.
+The upgrade is requested as a test upgrade. Image confirmation follows local
+initialization as described in :ref:`easnfw_common_req_024`. A request is
+rejected if the running image is unconfirmed or another swap is pending.
 The ``cloud`` option requires the current upload session and a working IFL
 connection to an EASNFW-CLOUD verification image.
 
@@ -616,6 +834,9 @@ before EASNFW-SENSOR-SHELL requests the reset. In such case, EASNFW-CLI needs
 to watch for a :ref:`sensor_log_evt_sensor_reset` event to know when the reset
 is complete and only when the shell prompt is printed *after* that event,
 EASNFW-CLI should issue a new command.
+If a boot event arrives before the reset response, EASNFW-CLI resynchronizes
+and retries the reset, up to three attempts. A successful attempt still
+requires both the command response and a subsequent reset event.
 
 For ``cloud``, the command requires a working IFL connection and an
 EASNFW-CLOUD verification image. It waits until a different reset token is

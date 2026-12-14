@@ -50,9 +50,21 @@ enum init_component {
  * @brief Perform the application's startup initialization.
  *
  * @param component Firmware component being initialized.
- * @return 0 on success, or a negative error code.
+ * @return 0 on success, or a negative NVS, error-handling or IFL
+ *         initialization error code. A peer handshake failure is reported
+ *         separately and does not change this return value.
  */
 int init_run(enum init_component component);
+
+/**
+ * @brief Confirm the running image if no fatal error is latched.
+ *
+ * Call only after the component's required local initialization succeeds.
+ *
+ * @return 0 on success, -ECANCELED if a fatal error is latched, or another
+ *         negative error code.
+ */
+int init_confirm_image(void);
 
 /**
  * @brief Obtain the running firmware version and SoC reset cause.

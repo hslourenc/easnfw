@@ -17,6 +17,7 @@ EASNFW
    chapters/easnfw_common_requirements
    chapters/easnfw_sensor_requirements
    chapters/easnfw_cloud_requirements
+   chapters/nonfunctional_objectives
    chapters/data_dictionary
    chapters/objects
    chapters/verification

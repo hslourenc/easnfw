@@ -57,8 +57,15 @@ def prepare(kind, output, candidate_version, custom_image=False, log_dir=None, *
         root = Path(directory)
         source = _copy_sources(root, component)
         build = root / "build"
+        conf = "verif.conf"
+        if kind == "startup-failure":
+            symbol = ("EASNFW_VERIF_FAIL_READINESS_START" if component == "sensor"
+                      else "EASNFW_VERIF_FAIL_MODEM_INIT")
+            (source / "startup-failure.conf").write_text(f"CONFIG_{symbol}=y\n",
+                                                         encoding="ascii")
+            conf += ";startup-failure.conf"
         common_prepare.west("build", "--sysbuild", "--pristine", "-b", board,
-                            source, "-d", build, "--", "-DEXTRA_CONF_FILE=verif.conf",
+                            source, "-d", build, "--", f"-DEXTRA_CONF_FILE={conf}",
                             f'-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE="{key.group(1)}"',
                             log_path=log_dir / "candidate-build.log" if log_dir else None,
                             description=f"Building EASNFW-{component.upper()} candidate for {output.name}")
@@ -87,7 +94,7 @@ def prepare(kind, output, candidate_version, custom_image=False, log_dir=None, *
             subprocess.run(sign + ["-k", str(wrong_key), str(raw), str(output)], check=True)
         elif kind == "bad-magic":
             output.write_bytes(bytes([image[0] ^ 1]) + image[1:])
-        elif kind == "valid":
+        elif kind in ("valid", "startup-failure"):
             output.write_bytes(image)
         else:
             raise ValueError(f"unknown candidate kind: {kind}")

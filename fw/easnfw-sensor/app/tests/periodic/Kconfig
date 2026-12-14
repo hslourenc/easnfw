@@ -1,0 +1,15 @@
+mainmenu "Periodic acquisition test"
+
+config EASNFW_TRACK_LEN_SECONDS
+	int
+	default 2
+
+config EASNFW_INTER_TRACK_INTERVAL_SECONDS
+	int
+	default 3
+
+config EASNFW_UTC_SYNC_RETRY_SECONDS
+	int
+	default 1
+
+source "Kconfig.zephyr"

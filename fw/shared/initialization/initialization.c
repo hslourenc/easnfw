@@ -2,6 +2,7 @@
 
 #include "error_handling/error_handling.h"
 #include "fw_upgrade/fw_upgrade.h"
+#include "nvs/nvs_store.h"
 
 #include <app_version.h>
 #include <errno.h>
@@ -30,7 +31,7 @@ int init_run(enum init_component component)
 {
 	const struct device *ifl_device = NULL;
 	int err;
-	int confirm_err;
+	int nvs_err;
 
 	switch (component) {
 	case INIT_COMPONENT_SENSOR:
@@ -42,16 +43,19 @@ int init_run(enum init_component component)
 	default:
 		return -EINVAL;
 	}
+	nvs_err = nvs_store_init();
+	if (nvs_err != 0) {
+		LOG_ERR("Failed to initialize NVS: %d", nvs_err);
+	}
 	err = error_handling_init();
 	if (err != 0) {
 		LOG_ERR("Failed to initialize error handling: %d", err);
 		return err;
 	}
-
-	confirm_err = fw_upgrade_confirm();
-	if (confirm_err != 0) {
-		LOG_ERR("Failed to confirm running image: %d", confirm_err);
+	if (nvs_err != 0) {
+		report_init_error(ERR_NVS_INIT_FAILED);
 	}
+
 #if DT_NODE_HAS_STATUS(DT_ALIAS(ifl_uart), okay)
 	ifl_device = DEVICE_DT_GET(DT_ALIAS(ifl_uart));
 #endif
@@ -63,7 +67,30 @@ int init_run(enum init_component component)
 		LOG_ERR("Peer firmware handshake failed");
 	}
 
-	return confirm_err;
+	if (nvs_err != 0) {
+		return nvs_err;
+	}
+	return err;
+}
+
+int init_confirm_image(void)
+{
+	enum easnfw_error fatal;
+	int err = error_handling_fatal_get(&fatal);
+
+	if (err == 0) {
+		LOG_ERR("Cannot confirm image after fatal error %d", (int)fatal);
+		return -ECANCELED;
+	}
+	if (err != -ENOENT) {
+		LOG_ERR("Cannot check fatal error state: %d", err);
+		return err;
+	}
+	err = fw_upgrade_confirm();
+	if (err != 0) {
+		LOG_ERR("Failed to confirm running image: %d", err);
+	}
+	return err;
 }
 
 int init_get_fw_info(struct init_fw_info *info)

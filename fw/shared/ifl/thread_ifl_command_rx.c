@@ -2,16 +2,24 @@
 #include "ifl_uart.h"
 
 #include "error_handling/error_handling.h"
+#include "error_handling/diagnostic_store.h"
 #include "initialization/initialization.h"
 #include "objects/msgqueues.h"
 #include "objects/semaphores.h"
 #include "objects/threads.h"
+
+#ifdef CONFIG_EASNFW_CLOUD
+#include "connectivity.h"
+#include "debug_payload.h"
+#include "mock_delivery_service.h"
+#endif
 
 #ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
 #include "verification/verification.h"
 #endif
 
 #include <string.h>
+#include <errno.h>
 #include <zephyr/logging/log.h>
 
 LOG_MODULE_REGISTER(easnfw_ifl_command_rx, LOG_LEVEL_INF);
@@ -22,11 +30,75 @@ LOG_MODULE_REGISTER(easnfw_ifl_command_rx, LOG_LEVEL_INF);
 static struct ifl_rx_msgq_data received;
 static uint8_t response[IFL_MAX_PAYLOAD_SIZE];
 
+__weak int ifl_stop_acquisition(void)
+{
+	return -ENOTSUP;
+}
+
 static enum ifl_status handle_command(size_t *response_len)
 {
 	struct ifl_fw_info peer;
 
 	*response_len = 0;
+	if (received.command == IFL_CMD_DIAGNOSTIC_CONTEXT) {
+		struct diagnostic_context context = {0};
+
+		if (received.payload_len != 0) {
+			return IFL_STAT__BAD_LEN;
+		}
+		diagnostic_context_get(&context);
+		if (diagnostic_context_encode(&context, response, sizeof(response)) != 0) {
+			return IFL_STAT__INTERNAL_ERR;
+		}
+		*response_len = DIAGNOSTIC_CONTEXT_WIRE_SIZE;
+		return IFL_STAT__OK;
+	}
+	if (received.command == IFL_CMD_STOP_ACQUISITION) {
+		if (received.payload_len != 0) {
+			return IFL_STAT__BAD_LEN;
+		}
+		return ifl_stop_acquisition() == 0 ? IFL_STAT__OK : IFL_STAT__NOT_SUPPORTED;
+	}
+#ifdef CONFIG_EASNFW_CLOUD
+	if (received.command == IFL_CMD_DIAGNOSTIC_PUBLISH) {
+		struct error_diagnostic snapshot;
+		int persist_error;
+		int err = diagnostic_message_decode(received.payload, received.payload_len,
+						    &snapshot, &persist_error);
+
+		if (err != 0 || snapshot.context.component != DIAGNOSTIC_COMPONENT_SENSOR) {
+			return IFL_STAT__BAD_PARAM;
+		}
+		err = cloud_debug_enqueue(received.payload, received.payload_len);
+		return err == 0 ? IFL_STAT__OK :
+		       (err == -EBUSY ? IFL_STAT__BUSY : IFL_STAT__BAD_PARAM);
+	}
+	if (received.command == IFL_CMD_MOCK_DELIVERY) {
+		int err = cloud_mock_delivery_request(received.payload, received.payload_len, response);
+
+		if (err == -EAGAIN || err == -EBUSY) {
+			return IFL_STAT__BUSY;
+		}
+		if (err != 0) {
+			return err == -EBADMSG ? IFL_STAT__INTERNAL_ERR : IFL_STAT__BAD_PARAM;
+		}
+		*response_len = MOCK_DELIVERY_RESPONSE_SIZE;
+		return IFL_STAT__OK;
+	}
+	if (received.command == IFL_CMD_CLOUD_STATUS) {
+		struct cloud_connectivity_status status;
+
+		if (received.payload_len != 0) {
+			return IFL_STAT__BAD_LEN;
+		}
+		if (cloud_connectivity_get(&status) != 0 ||
+		    ifl_cloud_status_encode(&status, response, sizeof(response)) != 0) {
+			return IFL_STAT__INTERNAL_ERR;
+		}
+		*response_len = IFL_CLOUD_STATUS_SIZE;
+		return IFL_STAT__OK;
+	}
+#endif
 #ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
 	if (received.command == IFL_CMD_VERIFICATION) {
 		return verification_handle_request(received.payload, received.payload_len,

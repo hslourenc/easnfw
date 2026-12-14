@@ -1,4 +1,6 @@
 #include "ifl/ifl.h"
+#include "ifl/mock_delivery_protocol.h"
+#include "error_handling/diagnostic_store.h"
 #include "ifl/ifl_tx_internal.h"
 #include "initialization/initialization.h"
 #include "objects/msgqueues.h"
@@ -55,6 +57,8 @@ ZTEST(ifl_command_tx, test_requests_retries_and_copied_payload)
 	};
 	struct ifl_startup_gate gate;
 	struct ifl_frame frame;
+	struct cloud_connectivity_status cloud_status;
+	struct diagnostic_context context;
 	struct init_peer_info snapshot;
 	struct init_peer_handshake handshake;
 	uint8_t request_id[IFL_REQUEST_ID_SIZE];
@@ -86,6 +90,66 @@ ZTEST(ifl_command_tx, test_requests_retries_and_copied_payload)
 	zassert_equal(result.response_order, 17);
 	zassert_ok(test_uart_get_frame(&frame, decoded, sizeof(decoded)));
 	zassert_equal(frame.payload[0], 9);
+
+	zassert_equal(ifl_cloud_status_get(NULL, &result), -EINVAL);
+	zassert_ok(ifl_cloud_status_get(&cloud_status, &result));
+	zassert_true(result.cmd_accepted);
+	zassert_false(result.response_timed_out);
+	zassert_equal(result.response_len, IFL_CLOUD_STATUS_SIZE);
+	zassert_equal(cloud_status.state, CLOUD_CONNECTIVITY_SEARCHING);
+	zassert_ok(test_uart_get_frame(&frame, decoded, sizeof(decoded)));
+	zassert_ok(diagnostic_context_query(&context, &result));
+	zassert_equal(context.component, DIAGNOSTIC_COMPONENT_CLOUD);
+	zassert_ok(test_uart_get_frame(&frame, decoded, sizeof(decoded)));
+
+	params.command = IFL_CMD_STOP_ACQUISITION;
+	params.payload = NULL;
+	params.payload_len = 0;
+	zassert_equal(ifl_transmit_sync(&params, &result), IFL_TX_REQ_STATUS_SUCCESS);
+	zassert_true(result.cmd_acked);
+	zassert_true(result.cmd_accepted);
+	zassert_false(result.response_timed_out);
+	zassert_equal(result.response_len, 0);
+	zassert_ok(test_uart_get_frame(&frame, decoded, sizeof(decoded)));
+	params.max_attempts = 1;
+	test_uart_set_reply_mode(REPLY_BAD_STOP_RESPONSE);
+	zassert_equal(ifl_transmit_sync(&params, &result), IFL_TX_REQ_STATUS_SUCCESS);
+	zassert_true(result.cmd_accepted);
+	zassert_true(result.response_timed_out);
+	zassert_ok(test_uart_get_frame(&frame, decoded, sizeof(decoded)));
+	params.command = IFL_CMD_DIAGNOSTIC_PUBLISH;
+	params.payload = payload;
+	params.payload_len = 1;
+	test_uart_set_reply_mode(REPLY_OK);
+	zassert_equal(ifl_transmit_sync(&params, &result), IFL_TX_REQ_STATUS_SUCCESS);
+	zassert_true(result.cmd_accepted);
+	zassert_false(result.response_timed_out);
+	zassert_equal(result.response_len, 0);
+	zassert_ok(test_uart_get_frame(&frame, decoded, sizeof(decoded)));
+	test_uart_set_reply_mode(REPLY_BAD_STOP_RESPONSE);
+	zassert_equal(ifl_transmit_sync(&params, &result), IFL_TX_REQ_STATUS_SUCCESS);
+	zassert_true(result.cmd_accepted);
+	zassert_true(result.response_timed_out);
+	zassert_ok(test_uart_get_frame(&frame, decoded, sizeof(decoded)));
+	params.command = IFL_CMD_MOCK_DELIVERY;
+	params.payload = payload;
+	params.payload_len = 1;
+	payload[0] = MOCK_DELIVERY_BEGIN;
+	test_uart_set_reply_mode(REPLY_OK);
+	zassert_equal(ifl_transmit_sync(&params, &result), IFL_TX_REQ_STATUS_SUCCESS);
+	zassert_true(result.cmd_accepted);
+	zassert_false(result.response_timed_out);
+	zassert_equal(result.response_len, MOCK_DELIVERY_RESPONSE_SIZE);
+	zassert_ok(test_uart_get_frame(&frame, decoded, sizeof(decoded)));
+	test_uart_set_reply_mode(REPLY_BAD_MOCK_RESPONSE);
+	zassert_equal(ifl_transmit_sync(&params, &result), IFL_TX_REQ_STATUS_SUCCESS);
+	zassert_true(result.cmd_accepted);
+	zassert_true(result.response_timed_out);
+	zassert_ok(test_uart_get_frame(&frame, decoded, sizeof(decoded)));
+	params.max_attempts = 3;
+	params.command = IFL_CMD_FW_INFO;
+	params.payload = payload;
+	params.payload_len = sizeof(payload);
 
 	test_uart_set_reply_mode(REPLY_OK);
 	test_set_hwinfo_result(0);

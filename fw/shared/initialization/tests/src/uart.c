@@ -1,5 +1,7 @@
 #include "error_handling/error_handling.h"
+#include "error_handling/diagnostic_store.h"
 #include "ifl/ifl_uart.h"
+#include "ifl/mock_delivery_protocol.h"
 #include "objects/msgqueues.h"
 #include "verification/verification.h"
 #include "uart_mock.h"
@@ -140,6 +142,33 @@ static int mock_tx(const struct device *dev, const uint8_t *buffer, size_t len,
 						generated_reply.payload,
 						sizeof(generated_reply.payload), &response_len),
 						IFL_STAT__OK);
+				} else if (command.command == IFL_CMD_CLOUD_STATUS) {
+					const struct cloud_connectivity_status status = {
+						.state = CLOUD_CONNECTIVITY_SEARCHING,
+					};
+
+					zassert_ok(ifl_cloud_status_encode(&status,
+						generated_reply.payload,
+						sizeof(generated_reply.payload)));
+					response_len = IFL_CLOUD_STATUS_SIZE;
+				} else if (command.command == IFL_CMD_STOP_ACQUISITION ||
+					   command.command == IFL_CMD_DIAGNOSTIC_PUBLISH) {
+					response_len = mock.reply_mode == REPLY_BAD_STOP_RESPONSE ? 1 : 0;
+				} else if (command.command == IFL_CMD_MOCK_DELIVERY) {
+					response_len = MOCK_DELIVERY_RESPONSE_SIZE;
+					memset(generated_reply.payload, 0, response_len);
+					generated_reply.payload[0] = command.payload[0];
+					if (mock.reply_mode == REPLY_BAD_MOCK_RESPONSE) {
+						generated_reply.payload[5] = 2;
+					}
+				} else if (command.command == IFL_CMD_DIAGNOSTIC_CONTEXT) {
+					struct diagnostic_context context = {0};
+
+					diagnostic_context_get(&context);
+					zassert_ok(diagnostic_context_encode(
+						&context, generated_reply.payload,
+						sizeof(generated_reply.payload)));
+					response_len = DIAGNOSTIC_CONTEXT_WIRE_SIZE;
 				} else {
 					zassert_ok(ifl_fw_info_encode(&info, generated_reply.payload,
 								      sizeof(generated_reply.payload),

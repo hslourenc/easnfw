@@ -1,0 +1,8 @@
+/ {
+	easnfw_environment: test_environment {
+		status = "okay";
+	};
+	i2s0: test_microphone {
+		status = "okay";
+	};
+};

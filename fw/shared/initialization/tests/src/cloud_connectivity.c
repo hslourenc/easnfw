@@ -1,0 +1,253 @@
+#include "connectivity.h"
+#include "error_handling/diagnostic_store.h"
+#include "initialization/initialization.h"
+#include "initialization/power_on_payload.h"
+#include "mock_delivery_service.h"
+#include "power_on.h"
+#include "verification/verification.h"
+
+#include <app_version.h>
+#include <date_time.h>
+#include <errno.h>
+#include <modem/lte_lc.h>
+#include <modem/nrf_modem_lib.h>
+#include <string.h>
+#include <zephyr/drivers/hwinfo.h>
+#include <zephyr/kernel.h>
+#include <zephyr/sys/atomic.h>
+#include <zephyr/sys/byteorder.h>
+#include <zephyr/ztest.h>
+
+K_SEM_DEFINE(first_attempt, 0, 1);
+K_SEM_DEFINE(connected_setup, 0, 1);
+K_SEM_DEFINE(utc_requested, 0, 1);
+static lte_lc_evt_handler_t event_handler;
+static atomic_t attempts;
+static atomic_t utc_available;
+static int utc_error;
+static atomic_t polled_registration = ATOMIC_INIT(LTE_LC_NW_REG_REGISTERED_HOME);
+static bool observe_power_on;
+static uint8_t observed_payload[MOCK_DELIVERY_BLOCK_MAX];
+static size_t observed_length;
+extern atomic_t test_confirmation_calls;
+extern struct k_sem test_confirmation_attempted;
+
+int __real_cloud_mock_delivery_request(const uint8_t *request, size_t length, uint8_t *response);
+
+int __wrap_cloud_mock_delivery_request(const uint8_t *request, size_t length, uint8_t *response)
+{
+	const size_t header = 1U + MOCK_DELIVERY_ID_SIZE + 4U;
+	int err = __real_cloud_mock_delivery_request(request, length, response);
+
+	if (observe_power_on && err == 0 && request[0] == MOCK_DELIVERY_APPEND) {
+		zassert_true(length >= header && length - header <= sizeof(observed_payload));
+		observed_length = length - header;
+		memcpy(observed_payload, request + header, observed_length);
+	}
+	return err;
+}
+
+void cloud_diagnostic_context_get(struct diagnostic_context *context);
+
+void diagnostic_context_get(struct diagnostic_context *context)
+{
+	cloud_diagnostic_context_get(context);
+}
+
+int nrf_modem_lib_init(void)
+{
+	return 0;
+}
+
+int lte_lc_connect_async(lte_lc_evt_handler_t handler)
+{
+	event_handler = handler;
+	if (atomic_inc(&attempts) == 0) {
+		k_sem_give(&first_attempt);
+		return -EIO;
+	}
+	k_sem_give(&connected_setup);
+	return 0;
+}
+
+int lte_lc_nw_reg_status_get(enum lte_lc_nw_reg_status *status)
+{
+	*status = (enum lte_lc_nw_reg_status)atomic_get(&polled_registration);
+	return 0;
+}
+
+bool date_time_is_valid(void)
+{
+	return atomic_get(&utc_available);
+}
+
+int date_time_now(int64_t *unix_time_ms)
+{
+	*unix_time_ms = 1700000000000LL;
+	return utc_error;
+}
+
+int date_time_update_async(date_time_evt_handler_t handler)
+{
+	ARG_UNUSED(handler);
+	k_sem_give(&utc_requested);
+	return 0;
+}
+
+ZTEST(cloud_connectivity, test_sensor_power_on_payload_encoding)
+{
+	const struct init_fw_info info = {.version = "1.2.3-official", .reset_cause = 0x12345678};
+	uint8_t payload[POWER_ON_PAYLOAD_MAX_SIZE];
+	size_t length = 0;
+
+	zassert_ok(power_on_payload_encode(INIT_COMPONENT_SENSOR, &info, payload,
+					   sizeof(payload), &length));
+	zassert_equal(length, POWER_ON_PAYLOAD_HEADER_SIZE + strlen(info.version));
+	zassert_equal(payload[0], 1U);
+	zassert_equal(payload[1], INIT_COMPONENT_SENSOR);
+	zassert_equal(payload[2], strlen(info.version));
+	zassert_equal(sys_get_le32(payload + 3), info.reset_cause);
+	zassert_mem_equal(payload + POWER_ON_PAYLOAD_HEADER_SIZE, info.version, strlen(info.version));
+	zassert_equal(power_on_payload_encode(INIT_COMPONENT_SENSOR, &info, payload, length - 1,
+					      &length), -EMSGSIZE);
+	zassert_equal(power_on_payload_encode((enum init_component)2, &info, payload,
+					      sizeof(payload), &length), -EINVAL);
+}
+
+ZTEST(cloud_connectivity, test_status_wire_validation)
+{
+	const struct cloud_connectivity_status input = {
+		.state = CLOUD_CONNECTIVITY_MODEM_ERROR,
+		.error = -EIO,
+		.utc_valid = true,
+		.utc_ms = 1700000000000LL,
+	};
+	struct cloud_connectivity_status output;
+	uint8_t bytes[IFL_CLOUD_STATUS_SIZE];
+
+	zassert_ok(ifl_cloud_status_encode(&input, bytes, sizeof(bytes)));
+	zassert_ok(ifl_cloud_status_decode(bytes, sizeof(bytes), &output));
+	zassert_equal(output.state, input.state);
+	zassert_equal(output.error, input.error);
+	zassert_equal(output.utc_valid, input.utc_valid);
+	zassert_equal(output.utc_ms, input.utc_ms);
+	zassert_equal(ifl_cloud_status_decode(bytes, sizeof(bytes) - 1, &output), -EBADMSG);
+	bytes[2] = 2;
+	zassert_equal(ifl_cloud_status_decode(bytes, sizeof(bytes), &output), -EBADMSG);
+	bytes[2] = 0;
+	zassert_equal(ifl_cloud_status_decode(bytes, sizeof(bytes), &output), -EBADMSG);
+}
+
+ZTEST(cloud_connectivity, test_diagnostic_context)
+{
+	struct diagnostic_context context = {0};
+	struct cloud_connectivity_status status;
+
+	zassert_ok(cloud_connectivity_get(&status));
+	cloud_diagnostic_context_get(&context);
+	zassert_equal(context.component, DIAGNOSTIC_COMPONENT_CLOUD);
+	zassert_equal(context.cloud.connectivity_state, status.state);
+	zassert_equal(context.cloud.connectivity_error, status.error);
+	zassert_equal(context.cloud.utc_valid, status.utc_valid);
+	zassert_equal(context.cloud.status_error, 0);
+	atomic_set(&utc_available, 1);
+	utc_error = -EIO;
+	cloud_diagnostic_context_get(&context);
+	zassert_equal(context.cloud.status_error, -EIO);
+	zassert_false(context.cloud.utc_valid);
+	utc_error = 0;
+	atomic_set(&utc_available, 0);
+}
+
+ZTEST(cloud_connectivity, test_setup_retry_registration_and_utc)
+{
+	struct cloud_connectivity_status status;
+	struct lte_lc_evt event = {
+		.type = LTE_LC_EVT_NW_REG_STATUS,
+		.nw_reg_status = LTE_LC_NW_REG_REGISTERED_HOME,
+	};
+	uint8_t response[2];
+	size_t response_len;
+	uint32_t reset_cause;
+
+	zassert_equal(cloud_connectivity_get(NULL), -EINVAL);
+	zassert_ok(cloud_connectivity_get(&status));
+	zassert_equal(status.state, CLOUD_CONNECTIVITY_NOT_STARTED);
+	zassert_false(status.utc_valid);
+	zassert_equal(cloud_power_on_get(), CLOUD_POWER_ON_NOT_QUEUED);
+	observe_power_on = true;
+	atomic_clear(&test_confirmation_calls);
+	k_sem_reset(&test_confirmation_attempted);
+	atomic_set(&polled_registration, LTE_LC_NW_REG_SEARCHING);
+	zassert_ok(cloud_connectivity_start(true));
+	zassert_equal(cloud_connectivity_start(true), -EALREADY);
+	zassert_ok(k_sem_take(&first_attempt, K_SECONDS(2)));
+	zassert_equal(atomic_get(&test_confirmation_calls), 0);
+	zassert_equal(cloud_power_on_get(), CLOUD_POWER_ON_PENDING);
+	for (int i = 0; i < 50; ++i) {
+		zassert_ok(cloud_connectivity_get(&status));
+		if (status.state == CLOUD_CONNECTIVITY_MODEM_ERROR) {
+			break;
+		}
+		k_sleep(K_MSEC(10));
+	}
+	zassert_equal(status.state, CLOUD_CONNECTIVITY_MODEM_ERROR);
+	zassert_equal(status.error, -EIO);
+	zassert_ok(k_sem_take(&connected_setup, K_SECONDS(3)));
+	zassert_ok(k_sem_take(&test_confirmation_attempted, K_SECONDS(2)));
+	zassert_equal(atomic_get(&test_confirmation_calls), 1);
+	zassert_equal(cloud_power_on_get(), CLOUD_POWER_ON_PENDING);
+	zassert_equal(cloud_power_on_poll(), -EAGAIN);
+	zassert_equal(cloud_power_on_get(), CLOUD_POWER_ON_PENDING);
+	atomic_set(&polled_registration, LTE_LC_NW_REG_REGISTERED_HOME);
+	event_handler(&event);
+	for (int i = 0; i < 50; ++i) {
+		zassert_ok(cloud_connectivity_get(&status));
+		if (status.state == CLOUD_CONNECTIVITY_REGISTERED) {
+			break;
+		}
+		k_sleep(K_MSEC(10));
+	}
+	zassert_equal(status.state, CLOUD_CONNECTIVITY_REGISTERED);
+	zassert_false(status.utc_valid);
+	zassert_ok(k_sem_take(&utc_requested, K_SECONDS(3)));
+	zassert_equal(cloud_power_on_get(), CLOUD_POWER_ON_ACKNOWLEDGED);
+	observe_power_on = false;
+	zassert_ok(hwinfo_get_reset_cause(&reset_cause));
+	zassert_equal(observed_length, 7U + strlen(APP_VERSION_STRING));
+	zassert_equal(observed_payload[0], 1);
+	zassert_equal(observed_payload[1], INIT_COMPONENT_CLOUD);
+	zassert_equal(observed_payload[2], strlen(APP_VERSION_STRING));
+	zassert_equal(sys_get_le32(observed_payload + 3), reset_cause);
+	zassert_mem_equal(observed_payload + 7, APP_VERSION_STRING, strlen(APP_VERSION_STRING));
+	zassert_equal(verification_handle(VERIFICATION_CLOUD_POWER_ON, response,
+					  sizeof(response), &response_len), IFL_STAT__OK);
+	zassert_true(verification_response_valid(VERIFICATION_CLOUD_POWER_ON, response,
+						 response_len));
+	zassert_equal(response[1], CLOUD_POWER_ON_ACKNOWLEDGED);
+	response[1] = CLOUD_POWER_ON_ACKNOWLEDGED + 1U;
+	zassert_false(verification_response_valid(VERIFICATION_CLOUD_POWER_ON, response,
+						  response_len));
+	atomic_set(&utc_available, 1);
+	zassert_ok(cloud_connectivity_get(&status));
+	zassert_true(status.utc_valid);
+	zassert_equal(status.utc_ms, 1700000000000LL);
+	event.nw_reg_status = LTE_LC_NW_REG_SEARCHING;
+	atomic_set(&polled_registration, event.nw_reg_status);
+	event_handler(&event);
+	zassert_ok(cloud_connectivity_get(&status));
+	zassert_equal(status.state, CLOUD_CONNECTIVITY_SEARCHING);
+	zassert_true(status.utc_valid);
+	event.nw_reg_status = LTE_LC_NW_REG_REGISTRATION_DENIED;
+	atomic_set(&polled_registration, event.nw_reg_status);
+	event_handler(&event);
+	zassert_ok(cloud_connectivity_get(&status));
+	zassert_equal(status.state, CLOUD_CONNECTIVITY_DENIED);
+	event.nw_reg_status = LTE_LC_NW_REG_REGISTERED_ROAMING;
+	atomic_set(&polled_registration, event.nw_reg_status);
+	event_handler(&event);
+	zassert_ok(cloud_connectivity_get(&status));
+	zassert_equal(status.state, CLOUD_CONNECTIVITY_REGISTERED);
+}
+
+ZTEST_SUITE(cloud_connectivity, NULL, NULL, NULL, NULL, NULL);
