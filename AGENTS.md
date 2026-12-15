@@ -7,8 +7,8 @@
   design from unrelated or legacy code.
 - Users may have uncommitted edits. Inspect the worktree and relevant files
   before editing, preserve unrelated changes, and keep changes focused.
-- Check for a local, untracked `boards_info` file at the repository root for
-  connected board serial numbers. Do not commit board-specific information.
+- Check for the local, untracked `agents/boards_info.txt` file for connected
+  board serial numbers. Do not commit board-specific information.
 - Check whether nRF Connect MCP tools are available for discovering boards,
   SDKs, building, flashing, and serial output. They may not be enabled.
 - The Nordic MCP server can search Nordic and Zephyr documentation and
@@ -28,6 +28,8 @@
 
 - Report every new item added to the open items chapter to the user.
 - Remove an open item completely from the chapter once it has been handled.
+- Record observed firmware limitations in the Limitations chapter; track
+  unresolved work separately in Open Items.
 - Use the full names EASNFW-SENSOR, EASNFW-CLOUD, EASNFW-CLI, and
   EASNFW-SENSOR-SHELL rather than SENSOR, CLOUD, CLI, or SHELL when referring
   to those components.
@@ -40,6 +42,15 @@
 - In test cases, put actions and setup only under **Procedure** and observable
   outcomes only under **Expected results**. Match the terminology, command
   formatting, and case style of nearby test cases.
+- For regression selection, trace each changed source file or implementation
+  section to its owning requirements, then select the linked verification cases.
+  This source-to-requirement trace keeps regression coverage focused and makes
+  omitted or blocked cases explicit.
+- Keep each requirement's project-owned and external implementation references
+  current when changing the requirement or its implementation.
+- Python dependencies for documentation and EASNFW-CLI are listed in
+  `env-cfg/docs-requirements.txt` and `env-cfg/easnfwcli-requirements.txt`,
+  respectively; see the development and verification chapters for setup.
 
 ### Writing requirements
 
@@ -85,5 +96,10 @@
 
   ```sh
   source .venv/bin/activate
-  bash build_docs.sh
+  export PLANTUML_JAR=/path/to/plantuml.jar
+  sphinx-build -b html docs/sphinx/source docs/sphinx/build/html
   ```
+
+  Documentation builds also require Doxygen and Java. See
+  `env-cfg/docs-requirements.txt` and
+  `docs/sphinx/source/chapters/developing_easnfw.rst` for setup details.

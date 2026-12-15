@@ -51,6 +51,8 @@ is for development only.
 EASNFW-COMMON-REQ-001-TC-001: unsigned image - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -84,6 +86,8 @@ produce the unsigned MCUboot-formatted image.
 EASNFW-COMMON-REQ-001-TC-002: image signed with the wrong key - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -108,6 +112,8 @@ save it to ``tools/easnfwcli/build/candidates/easnfw-common-req-001-tc-002.bin``
 EASNFW-COMMON-REQ-001-TC-003: image integrity compromised - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -131,6 +137,8 @@ build's ``app/zephyr/zephyr.signed.bin``, and save it to
 
 EASNFW-COMMON-REQ-001-TC-004: valid image - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -160,6 +168,8 @@ to restore the official verification image.
 EASNFW-COMMON-REQ-001-TC-005: unsigned image - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -188,6 +198,8 @@ above. See :ref:`cloud_candidate_images`.
 EASNFW-COMMON-REQ-001-TC-006: image signed with the wrong key - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -210,6 +222,8 @@ sign it with a temporary wrong key. See :ref:`cloud_candidate_images`.
 
 EASNFW-COMMON-REQ-001-TC-007: image integrity compromised - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -234,6 +248,8 @@ and corrupt its magic number. See :ref:`cloud_candidate_images`.
 
 EASNFW-COMMON-REQ-001-TC-008: valid image - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -265,6 +281,8 @@ EASNFW-COMMON-REQ-002 Test Cases
 EASNFW-COMMON-REQ-002-TC-001: synchronous request - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -280,6 +298,8 @@ The command succeeds and reports the recorded version.
 
 EASNFW-COMMON-REQ-002-TC-002: synchronous request - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -303,6 +323,8 @@ EASNFW-COMMON-REQ-003 Test Cases
 EASNFW-COMMON-REQ-003-TC-001: asynchronous request - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -322,6 +344,8 @@ contains the recorded version and has a greater receive order.
 
 EASNFW-COMMON-REQ-003-TC-002: asynchronous request - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -348,6 +372,8 @@ EASNFW-COMMON-REQ-004 Test Cases
 EASNFW-COMMON-REQ-004-TC-001: command transmission - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -364,6 +390,8 @@ The status reports ``ack_timeout:0``, ``acked:1``, ``accepted:1`` and
 
 EASNFW-COMMON-REQ-004-TC-002: command transmission - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -387,6 +415,8 @@ EASNFW-COMMON-REQ-005 Test Cases
 EASNFW-COMMON-REQ-005-TC-001: received command - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -408,6 +438,8 @@ version matches the recorded version.
 
 EASNFW-COMMON-REQ-005-TC-002: received command - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -434,6 +466,8 @@ EASNFW-COMMON-REQ-006 Test Cases
 EASNFW-COMMON-REQ-006-TC-001: receive data - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -449,6 +483,8 @@ The command succeeds and reports the recorded version.
 
 EASNFW-COMMON-REQ-006-TC-002: receive data - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -472,6 +508,8 @@ EASNFW-COMMON-REQ-007 Test Cases
 EASNFW-COMMON-REQ-007-TC-001: receive buffer request - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -488,6 +526,8 @@ The firmware-information commands succeed and ``given`` has changed.
 
 EASNFW-COMMON-REQ-007-TC-002: receive buffer request - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -511,6 +551,8 @@ EASNFW-COMMON-REQ-008 Test Cases
 EASNFW-COMMON-REQ-008-TC-001: receive buffer release - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -527,6 +569,8 @@ The firmware-information commands succeed and both counters have changed.
 
 EASNFW-COMMON-REQ-008-TC-002: receive buffer release - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -550,6 +594,8 @@ EASNFW-COMMON-REQ-009 Test Cases
 EASNFW-COMMON-REQ-009-TC-001: receive stopped - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -565,6 +611,8 @@ count and queued the UART error.
 
 EASNFW-COMMON-REQ-009-TC-002: receive stopped - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -587,6 +635,8 @@ EASNFW-COMMON-REQ-010 Test Cases
 EASNFW-COMMON-REQ-010-TC-001: receive disabled - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -602,6 +652,8 @@ and reception was enabled again.
 
 EASNFW-COMMON-REQ-010-TC-002: receive disabled - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -624,6 +676,8 @@ EASNFW-COMMON-REQ-015 Test Cases
 EASNFW-COMMON-REQ-015-TC-001: parse response - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -643,6 +697,8 @@ order than the one recorded before the transmission.
 
 EASNFW-COMMON-REQ-015-TC-002: parse command - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -668,6 +724,8 @@ EASNFW-COMMON-REQ-016 Test Cases
 EASNFW-COMMON-REQ-016-TC-001: transmit frame - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -683,6 +741,8 @@ The command succeeds and reports the recorded version.
 
 EASNFW-COMMON-REQ-016-TC-002: transmit frame - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -705,6 +765,8 @@ EASNFW-COMMON-REQ-017 Test Cases
 EASNFW-COMMON-REQ-017-TC-001: completed transmission - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -720,6 +782,8 @@ The command succeeds and reports the recorded version.
 
 EASNFW-COMMON-REQ-017-TC-002: completed transmission - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -742,6 +806,8 @@ EASNFW-COMMON-REQ-018 Test Cases
 EASNFW-COMMON-REQ-018-TC-001: aborted transmission - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -758,6 +824,8 @@ transmission event semaphore was given.
 
 EASNFW-COMMON-REQ-018-TC-002: aborted transmission - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -780,6 +848,8 @@ EASNFW-COMMON-REQ-011 Test Cases
 EASNFW-COMMON-REQ-011-TC-001: error handling initialized - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -795,6 +865,8 @@ The command succeeds and reports ``ready``.
 
 EASNFW-COMMON-REQ-011-TC-002: error handling initialized - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -817,6 +889,8 @@ EASNFW-COMMON-REQ-012 Test Cases
 EASNFW-COMMON-REQ-012-TC-001: successful initialization - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -832,6 +906,8 @@ The command reports ``init:1`` (:c:enumerator:`IFL_INIT_STATUS_SUCCESS`).
 
 EASNFW-COMMON-REQ-012-TC-002: successful initialization - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -854,6 +930,8 @@ EASNFW-COMMON-REQ-013 Test Cases
 EASNFW-COMMON-REQ-013-TC-001: peer handshake - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -875,6 +953,8 @@ includes a reset-cause field.
 
 EASNFW-COMMON-REQ-013-TC-002: peer handshake - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -903,6 +983,8 @@ EASNFW-COMMON-REQ-014 Test Cases
 EASNFW-COMMON-REQ-014-TC-001: firmware information handling - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -922,6 +1004,8 @@ the recorded version, and bit 0 of its reset cause is set.
 
 EASNFW-COMMON-REQ-014-TC-002: firmware information handling - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -947,6 +1031,8 @@ EASNFW-COMMON-REQ-019 Test Cases
 EASNFW-COMMON-REQ-019-TC-001: verification handler - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -961,6 +1047,8 @@ The command succeeds and reports ``ready``.
 
 EASNFW-COMMON-REQ-019-TC-002: verification handler - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -985,6 +1073,8 @@ NVS mount-failure path using simulated flash.
 EASNFW-COMMON-REQ-020-TC-001: NVS initialization - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -1000,6 +1090,8 @@ The command succeeds and reports ``ready``.
 
 EASNFW-COMMON-REQ-020-TC-002: NVS initialization - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -1022,11 +1114,22 @@ EASNFW-COMMON-REQ-023 Test Cases
 EASNFW-COMMON-REQ-023-TC-001: secondary image slot protection
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Native
+
 Procedure
 """""""""
 
-#. Run the native initialization suite's
-   ``fw_upgrade.test_pending_and_unconfirmed_images_preserve_secondary_slot`` test.
+Run the native initialization suite's
+``fw_upgrade.test_pending_and_unconfirmed_images_preserve_secondary_slot`` test,
+implemented in ``fw/shared/initialization/tests/src/fw_upgrade.c``. The test:
+
+#. Writes an image to the simulated secondary slot as one client and attempts
+   writes, an upgrade request and cancellation as a conflicting client.
+#. Requests an upgrade, then attempts further writes, requests and cancellation.
+#. Exercises writes and requests with an unconfirmed primary image and with
+   revert, permanent and failed swap states, then reads the secondary slot.
+#. Cancels the original client's upload after clearing the swap state, reads the
+   slot, then repeats the client-conflict check with the other client as owner.
 
 Expected Results
 """"""""""""""""
@@ -1048,6 +1151,8 @@ reset. The fatal injection cases use an isolated verification NVS entry.
 EASNFW-COMMON-REQ-021-TC-001: reset history - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -1064,6 +1169,8 @@ the equality and greater-than boundaries, and a corrupted history.
 EASNFW-COMMON-REQ-021-TC-002: reset history - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -1079,6 +1186,8 @@ the equality and greater-than boundaries, and a corrupted history.
 
 EASNFW-COMMON-REQ-021-TC-003: diagnostic context - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 With the microphone, environmental sensor and SD card available:
 
@@ -1097,6 +1206,8 @@ initial cloud-readiness state, and acquisition not stopped.
 
 EASNFW-COMMON-REQ-021-TC-004: fatal diagnostic - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -1119,6 +1230,8 @@ The isolated diagnostic entry is cleared.
 EASNFW-COMMON-REQ-021-TC-005: fatal diagnostic - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -1140,6 +1253,8 @@ The isolated diagnostic entry is cleared.
 EASNFW-COMMON-REQ-021-TC-006: recovery reset - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -1157,6 +1272,8 @@ the isolated history contains one reset with error ``18``. Cleanup succeeds.
 
 EASNFW-COMMON-REQ-021-TC-007: recovery reset - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -1183,6 +1300,8 @@ These cases read live context; they do not write NVS or inject a fatal error.
 EASNFW-COMMON-REQ-022-TC-001: diagnostic context - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -1198,6 +1317,8 @@ validity flag, a connectivity error value, and no status-query error.
 
 EASNFW-COMMON-REQ-022-TC-002: peer diagnostic context - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 With the microphone, environmental sensor and SD card available:
 
@@ -1228,6 +1349,8 @@ retained verification image when necessary.
 EASNFW-COMMON-REQ-024-TC-001: failed startup - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -1249,6 +1372,8 @@ rejected. The original version runs after the second reset.
 EASNFW-COMMON-REQ-024-TC-002: healthy startup - EASNFW-SENSOR
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -1268,6 +1393,8 @@ running after the second reset.
 
 EASNFW-COMMON-REQ-024-TC-003: failed startup - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -1289,6 +1416,8 @@ reset.
 
 EASNFW-COMMON-REQ-024-TC-004: healthy startup - EASNFW-CLOUD
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -1318,6 +1447,8 @@ EASNFW-SENSOR-REQ-002 Test Cases
 EASNFW-SENSOR-REQ-002-TC-001: mass storage initialization
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 With an existing FAT filesystem on the SD card:
 
 Procedure
@@ -1340,6 +1471,8 @@ EASNFW-SENSOR-REQ-003 Test Cases
 EASNFW-SENSOR-REQ-003-TC-001: sensor initialization
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 With the environmental sensor and microphone connected:
 
 Procedure
@@ -1361,6 +1494,8 @@ EASNFW-SENSOR-REQ-004 Test Cases
 
 EASNFW-SENSOR-REQ-004-TC-001: environmental sample
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 With the environmental sensor connected:
 
@@ -1387,6 +1522,8 @@ EASNFW-SENSOR-REQ-005 Test Cases
 EASNFW-SENSOR-REQ-005-TC-001: microphone block
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 With the microphone connected and powered:
 
 Procedure
@@ -1410,6 +1547,8 @@ EASNFW-SENSOR-REQ-006 Test Cases
 EASNFW-SENSOR-REQ-006-TC-001: disposable record
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 With an existing FAT filesystem on the SD card:
 
 Procedure
@@ -1431,6 +1570,8 @@ EASNFW-SENSOR-REQ-010 Test Cases
 
 EASNFW-SENSOR-REQ-010-TC-001: send a disposable record
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 With an existing FAT filesystem on the SD card and EASNFW-CLOUD registered
 on LTE-M, the command uses the simulated backend, which does not create a
@@ -1456,6 +1597,8 @@ EASNFW-SENSOR-REQ-011 Test Cases
 EASNFW-SENSOR-REQ-011-TC-001: simulated power-on delivery
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 With IFL, LTE-M and UTC available, the mock does not create a cloud copy.
 
 Procedure
@@ -1480,11 +1623,18 @@ EASNFW-SENSOR-REQ-001 Test Cases
 EASNFW-SENSOR-REQ-001-TC-001: nonfatal error logging
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Native
+
 Procedure
 """""""""
 
-#. Run the native error-handling suite's
-   ``error_handling.test_yx_nonfatal_error_is_logged`` test.
+Run the native error-handling suite's
+``error_handling.test_yx_nonfatal_error_is_logged`` test, implemented in
+``fw/shared/error_handling/tests/src/main.c``. The test:
+
+#. Initializes error handling and enables the test log backend.
+#. Reports ``ERR_IFL_RX_FRAME_INVALID`` and waits for the backend's message.
+#. Inspects the captured log severity and text.
 
 Expected Results
 """"""""""""""""
@@ -1502,11 +1652,18 @@ EASNFW-CLOUD-REQ-001 Test Cases
 EASNFW-CLOUD-REQ-001-TC-001: nonfatal error logging
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Native
+
 Procedure
 """""""""
 
-#. Run the native error-handling suite's
-   ``error_handling.test_yx_nonfatal_error_is_logged`` test.
+Run the native error-handling suite's
+``error_handling.test_yx_nonfatal_error_is_logged`` test, implemented in
+``fw/shared/error_handling/tests/src/main.c``. The test:
+
+#. Initializes error handling and enables the test log backend.
+#. Reports ``ERR_IFL_RX_FRAME_INVALID`` and waits for the backend's message.
+#. Inspects the captured log severity and text.
 
 Expected Results
 """"""""""""""""
@@ -1533,6 +1690,8 @@ images after the cases.
 EASNFW-CLOUD-REQ-007-TC-001: valid EASNFW-SENSOR update
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -1554,6 +1713,8 @@ a confirmed running image.
 EASNFW-CLOUD-REQ-007-TC-002: rejected EASNFW-SENSOR update
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -1571,6 +1732,8 @@ and a confirmed running image.
 EASNFW-CLOUD-REQ-007-TC-003: EASNFW-SENSOR trial rollback
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -1587,6 +1750,8 @@ original version and a confirmed running image.
 
 EASNFW-CLOUD-REQ-007-TC-004: interrupted EASNFW-SENSOR transfer
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -1611,6 +1776,8 @@ EASNFW-SENSOR reports its original version.
 EASNFW-CLOUD-REQ-007-TC-005: valid EASNFW-CLOUD update
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -1627,6 +1794,8 @@ a confirmed running image.
 
 EASNFW-CLOUD-REQ-007-TC-006: rejected EASNFW-CLOUD update
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -1645,6 +1814,8 @@ and a confirmed running image.
 EASNFW-CLOUD-REQ-007-TC-007: EASNFW-CLOUD trial rollback
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -1661,6 +1832,8 @@ original version and a confirmed running image.
 
 EASNFW-CLOUD-REQ-007-TC-008: interrupted EASNFW-CLOUD transfer
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -1687,6 +1860,8 @@ cloud copy. These cases use synthetic snapshots and do not write NVS.
 EASNFW-CLOUD-REQ-006-TC-001: EASNFW-SENSOR debug event
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -1705,6 +1880,8 @@ Expected Results
 
 EASNFW-CLOUD-REQ-006-TC-002: EASNFW-CLOUD debug event
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 Procedure
 """""""""
@@ -1729,6 +1906,8 @@ EASNFW-SENSOR-REQ-012 Test Cases
 
 EASNFW-SENSOR-REQ-012-TC-001: capture with UTC
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 With the microphone, environmental sensor, SD card, IFL, LTE-M and UTC
 available:
@@ -1756,6 +1935,8 @@ EASNFW-SENSOR-REQ-007 Test Cases
 EASNFW-SENSOR-REQ-007-TC-001: capture disposable record
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 With the microphone, environmental sensor and SD card available:
 
 Procedure
@@ -1772,6 +1953,8 @@ The command succeeds and reports a sample count equal to its sample rate.
 
 EASNFW-SENSOR-REQ-007-TC-002: capture a configured track
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 With the microphone, environmental sensor and SD card available:
 
@@ -1796,6 +1979,8 @@ EASNFW-SENSOR-REQ-008 Test Cases
 EASNFW-SENSOR-REQ-008-TC-001: initial cloud readiness
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 With the IFL, modem and LTE-M service available:
 
 Procedure
@@ -1819,6 +2004,8 @@ EASNFW-SENSOR-REQ-009 Test Cases
 
 EASNFW-SENSOR-REQ-009-TC-001: stop acquisition through IFL
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 With the microphone, environmental sensor, SD card and IFL available:
 
@@ -1851,6 +2038,8 @@ EASNFW-CLOUD-REQ-002 Test Cases
 EASNFW-CLOUD-REQ-002-TC-001: connectivity status
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+:Test Case Type: Board
+
 Procedure
 """""""""
 
@@ -1867,6 +2056,8 @@ value is zero.
 
 EASNFW-CLOUD-REQ-002-TC-002: LTE and UTC readiness
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 With an active LTE-M subscription and network coverage:
 
@@ -1891,6 +2082,8 @@ EASNFW-CLOUD-REQ-005 Test Cases
 
 EASNFW-CLOUD-REQ-005-TC-001: simulated power-on delivery
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Board
 
 With an active LTE-M subscription and network coverage, the mock does not
 create a cloud copy.

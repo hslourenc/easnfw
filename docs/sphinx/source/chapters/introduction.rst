@@ -16,13 +16,15 @@ Product Overview
 Product Functions
 -----------------
 
-The main functions of EASNFW are:
+The intended product functions of EASNFW are:
 
 * acquiring soundscape (audio) data;
-* acquiring environmental data, including temperature, humidity, pressure and
-  volatile organic compound (VOC) levels;
+* acquiring environmental measurements, including temperature, humidity,
+  pressure and gas resistance (not VOC concentration);
 * processing the acquired audio data; and
-* transmitting the acquired/processed data to a cloud platform.
+* transmitting the acquired and processed data to a cloud platform. The
+  production cloud backend is not currently implemented; see
+  :doc:`verification` for the verification-only simulated backend status.
 
 Product Perspective
 -------------------
@@ -31,8 +33,8 @@ EASNFW is intended to integrate a distributed ecoacoustic data acquisition
 infrastructure. This infrastructure is composed of a set of EASNs and a cloud
 platform.
 
-The cloud platform stores the data acquired by the sensing nodes and provides
-support for visualizing and analyzing the collected data.
+The intended cloud platform stores data acquired by the sensing nodes and
+provides support for visualizing and analyzing the collected data.
 
 The hardware of EASN is based on the development kits nRF5340 Audio DK and
 nRF9151 SMA DK from Nordic Semiconductor.
@@ -52,11 +54,14 @@ designated as Inter-Firmware Link (IFL).
 Product Interfaces
 ------------------
 
-Cloud Interface
-^^^^^^^^^^^^^^^
+Intended Cloud Interface
+^^^^^^^^^^^^^^^^^^^^^^^^
 
-EASNFW-CLOUD communicates with the cloud using HTTPS over LTE-M through the
-built-in LTE-M modem of nRF9151 to exchange data with the cloud platform.
+The intended product interface uses HTTPS over LTE-M through the built-in
+LTE-M modem of nRF9151. The current normal EASNFW-CLOUD build does not send
+data to a cloud service: its backend is unavailable, while
+verification builds use an in-memory simulated backend. See
+:doc:`verification` for its limitations.
 
 Logging Interfaces
 ^^^^^^^^^^^^^^^^^^
@@ -109,8 +114,8 @@ interacts with.
      - I2C
      - No
      - EASNFW-SENSOR
-     - Acquire environmental data: temperature, humidity, pressure and
-       VOCs level.
+     - Acquire temperature, humidity, pressure and gas resistance. Gas
+       resistance is not a VOC concentration.
    * - Mass storage
      - microSD card
      - SPI
@@ -198,8 +203,15 @@ The nRF5340 Audio DK built-in microSD holder is connected through SPI4:
      - P0.11
      - Chip select for the SD slot.
 
-The card appears to the firmware as disk ``SD`` and records are stored under
-``/SD:/records``. The FAT format is retained for direct PC access.
+The card appears to the firmware as disk ``SD`` and uses separate directories
+for product and verification data:
+
+* product records are stored under ``/SD:/EASNFW``;
+* verification records are stored under ``/SD:/EASNTST``.
+
+Verification records are disposable and must not be mixed with product
+records. The FAT format is retained for direct PC access; see
+:ref:`record_storage_objects` for the record format and cleanup behavior.
 
 Definitions
 ===========
@@ -224,47 +236,51 @@ algorithm for a given audio track.
 Environmental data
 ------------------
 
-Temperature, humidity, pressure and volatile organic compounds (VOCs), acquired
-through the environmental sensor.
+Temperature, relative humidity, pressure and gas resistance, acquired through
+the environmental sensor. EASNFW does not convert gas resistance into a VOC
+concentration.
 
 Payload
 -------
 
-A collection of data transmitted by EASNFW to the cloud in a single message.
+An intended collection of data for transmission by EASNFW to the cloud in a
+single message.
 
 .. _section_fw_images:
 
 Firmware Images
 ===============
 
-Build options provide different firmware images depending on intended usage.
+The image choices differ between firmware components. EASNFW-SENSOR supports
+production, development, debug and verification images. EASNFW-CLOUD has a
+normal non-verification build and an optional verification build; it does not
+have the same four named image configurations.
 
 Production Image
 ----------------
 
-The image used for deployment. It executes all business logic automatically out
-of reset, with logging and other debug-focused functionality disabled.
+The EASNFW-SENSOR image intended for deployment. It runs the normal application
+flow and disables Zephyr logging.
 
 Development Image
 -----------------
 
-The image used for development. It is the same as the production image, but
-with logging and other debug functionality enabled.
+The default EASNFW-SENSOR image. It runs the normal application flow with
+logging enabled at the configured default level.
 
 Debug Image
 -----------
 
-The image used for debugging. It is the same as the development image, but with
-increased logging verbosity.
+The EASNFW-SENSOR development image with increased logging verbosity.
 
 Verification Image
 ------------------
 
-The image used for verification. Instead of automatically executing business
-logic out of reset, it runs a shell that receives and parses commands through
-UART, exposed through the USB interface of nRF5340 Audio DK, triggers specific
-code paths, and returns results. Its purpose is to support tests and on-demand
-data acquisition and processing for verification and experimentation.
+The EASNFW-SENSOR image used for interactive verification. It exposes
+EASNFW-SENSOR-SHELL over the nRF5340 Audio DK USB serial interface rather than
+starting the normal automatic acquisition flow. EASNFW-CLOUD verification
+builds enable instrumentation and simulated services; they do not expose this
+shell.
 
 .. _section_data_types:
 
@@ -274,16 +290,18 @@ Data Types
 Ecoacoustic Record
 ------------------
 
-An ecoacoustic record is the canonical, persistent representation of one
-acquisition event. It is assembled by EASNFW-SENSOR and comprises a unique
-record identifier, the node and firmware identifiers, audio acquisition and
-processing configuration, a processed audio track, environmental data,
-quality/status flags, and timestamps indicating when acquisition began and
-ended. It may also reference a locally stored raw audio track.
+An ecoacoustic record is EASNFW-SENSOR's persistent representation of one
+acquisition. The current record contains a local identifier, sample rate, one
+UTC timestamp, environmental measurements and PCM16 audio. Version 2 records
+also have a persistent random identity; version 1 records do not. See
+:ref:`record_storage_objects` for the implemented format and limitations.
 
-The record is complete only after all expected audio blocks and metadata have
-been persisted and validated. Complete records are committed atomically to
-mass storage and retained until the cloud platform confirms durable storage.
+The record is considered complete only after the expected audio blocks and
+metadata have been written and the commit footer and CRC validate. Records are
+written incrementally, so an interrupted write can leave a recognized
+incomplete file. The intended delivery policy retains complete product records
+until the cloud platform confirms durable storage. The normal EASNFW-CLOUD
+build currently has no backend, so records are retained locally.
 
 UART Transfer Frame
 -------------------
@@ -295,8 +313,10 @@ span multiple frames. See :ref:`ifl_wire_format` for the frame format.
 Cloud Payload
 -------------
 
-A single HTTPS request body transmitted by EASNFW-CLOUD. It contains record
-data received from EASNFW-SENSOR and a transport envelope with schema version,
-node identity, delivery attempt information, and relevant network metadata.
-Cloud payload formatting is a transport concern and does not define the
-canonical on-device ecoacoustic record format.
+The intended transport representation for sending record data to a cloud
+service. It is expected to contain record data received from EASNFW-SENSOR and
+a transport envelope with schema version, node identity, delivery attempt
+information, and relevant network metadata. This is a design-level data type,
+not a description of a currently implemented HTTPS request. Cloud payload
+formatting is a transport concern and does not define the canonical on-device
+ecoacoustic record format.

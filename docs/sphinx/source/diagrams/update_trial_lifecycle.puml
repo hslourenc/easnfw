@@ -1,0 +1,58 @@
+@startuml
+title Simulated Firmware Update and MCUboot Trial
+skinparam shadowing false
+
+participant "EASNFW-CLOUD\nUpdate Service" as Coordinator
+participant "Verification mock\ncandidate source" as Source
+participant "Target receiver\nlocal or EASNFW-SENSOR via IFL" as Receiver
+participant "MCUboot" as Bootloader
+participant "Target application" as Application
+database "NVS attempt / trial state" as NVS
+
+note over Source
+Normal-image source adapter returns -ENOTSUP.
+The mock candidate is volatile and is not a
+production cloud service or authorization.
+end note
+
+Coordinator -> Source: Discover newer candidate
+Source --> Coordinator: Manifest, version, length, CRC
+Coordinator -> Receiver: Query status; establish boot/session identity
+Coordinator -> NVS: Persist transfer attempt
+loop Bounded fragments
+  Coordinator -> Source: Read next fragment
+  Source --> Coordinator: Candidate bytes
+  Coordinator -> Receiver: Begin / write fragment
+  Receiver --> Coordinator: Accepted offset / status
+end
+Coordinator -> Receiver: Finish and validate staged image
+Receiver -> Receiver: CRC and numeric version check
+Receiver --> Coordinator: Staged
+
+opt Experimental activation enabled
+  Coordinator -> Receiver: Acquire/renew EASNFW-SENSOR pause lease
+  Receiver -> Receiver: Wait for acquisition quiescence;
+  Receiver -> Receiver: scan product records outside IFL workers
+  Receiver --> Coordinator: Quiescent / scan result
+  Coordinator -> NVS: Persist activation intent
+  Coordinator -> Receiver: Activate test upgrade
+  Receiver -> NVS: Persist pending trial record
+  Coordinator -> Receiver: Reboot pending target\n(local reset or IFL request)
+  Receiver -> Bootloader: Select MCUboot test image
+  Bootloader -> Bootloader: Verify signed image and protected TLV
+  Bootloader -> Application: Boot trial image with watchdog
+  Application -> Application: Startup checks and contract check
+  Application -> Bootloader: Confirm only after successful startup
+  ... Coordinator resumes when the target is reachable ...
+  Coordinator -> Receiver: Query status and trial result
+  Receiver --> Coordinator: Boot/session and running version
+  Coordinator -> NVS: Persist resolved outcome
+end
+
+note over Bootloader,Application
+MCUboot feeds the trial watchdog.
+The application feeds it after confirmation.
+Actual image authorization depends on the configured
+signing key and MCUboot validation, not the mock source.
+end note
+@enduml

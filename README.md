@@ -1,173 +1,165 @@
 # EASNFW
 
-Firmware for the EASN (ecoacoustic sensing node), an ecoacoustic data
-acquisition device. EASNFW controls the node hardware to acquire, process and
-transmit ecoacoustic data to a cloud platform.
+Firmware for the Ecoacoustic Sensing Node (EASN), a data-acquisition device.
+Sphinx documentation under `docs/sphinx/source` is authoritative; this README
+is a practical project and hardware entry point.
 
-The Sphinx documentation under `docs/sphinx/source` is the authoritative
-project documentation. This README is a repository entry point and quick
-reference; consult the Sphinx [introduction](docs/sphinx/source/chapters/introduction.rst),
-[development chapter](docs/sphinx/source/chapters/developing_easnfw.rst),
-[verification chapter](docs/sphinx/source/chapters/verification.rst),
-[common requirements](docs/sphinx/source/chapters/easnfw_common_requirements.rst), and
-[open-items register](docs/sphinx/source/chapters/open_items.rst) for current
-details.
+> **Current cloud status:** Normal builds have no production cloud backend.
+> Verification builds use in-memory simulated delivery/update sources and
+> disposable data; they do not create a cloud copy.
 
-> **Warning:** Normal builds have no cloud backend yet. Records are retained
-> locally and firmware updates cannot be discovered. Verification builds use a
-> simulated backend and disposable records; no cloud copy is created.
+## Components and documentation
 
-EASNFW is subdivided into two components:
+- **EASNFW-SENSOR** — nRF5340 Audio DK firmware for audio/environmental
+  acquisition, processing, storage and the inter-firmware link;
+  `fw/easnfw-sensor/app/`.
+- **EASNFW-CLOUD** — nRF9151 SMA DK firmware for LTE-M connectivity, update
+  coordination and cloud-facing services. The real cloud backend is not
+  implemented; `fw/easnfw-cloud/app/`.
+- `fw/shared/` — protocol and common modules
+- `tools/easnfwcli/` — EASNFW-CLI for EASNFW-SENSOR-SHELL and test orchestration
+- `docs/sphinx/source/` — documentation source
 
-- **EASNFW-SENSOR** — runs on the nRF5340 SoC (nRF5340 Audio DK) and is
-  responsible for interfacing with the system sensors, and for processing,
-  storing and retrieving the acquired data.
-- **EASNFW-CLOUD** — runs on the nRF9151 SiP (nRF9151 SMA DK) and is
-  responsible for LTE-M connectivity and cloud communication.
+See the [introduction](docs/sphinx/source/chapters/introduction.rst), the
+[development guide](docs/sphinx/source/chapters/developing_easnfw.rst),
+[verification](docs/sphinx/source/chapters/verification.rst),
+[requirements](docs/sphinx/source/chapters/easnfw_common_requirements.rst),
+[test cases](docs/sphinx/source/chapters/test_cases.rst), and
+[open items](docs/sphinx/source/chapters/open_items.rst).
 
-## Repository layout
+## Hardware connections
 
-- `docs/sphinx/source/` — source for requirements, architecture, design,
-  verification, and cloud-backend documentation
-- `docs/sphinx/build/html/` — locally generated documentation site
-- `fw/easnfw-sensor/app/` — nRF5340 Audio DK firmware, including acquisition,
-  processing, SD/NVS storage, and the inter-FW link
-- `fw/easnfw-cloud/app/` — nRF9151 DK firmware, including LTE-M/cloud-facing
-  functionality
-- `fw/shared/` — protocol definitions shared by both firmware images
-- `tools/easnfwcli/` — EASNFW-CLI for EASNFW-SENSOR-SHELL
-- `tools/mic_testbed/` — known-good I2S microphone and SD-card capture example
+Both `app.overlay` files configure IFL UART2 at 1 Mbaud with RTS/CTS hardware
+flow control. Connect the boards signal-to-signal as follows:
 
-## Building the documentation
+| IFL signal | nRF5340 Audio DK (EASNFW-SENSOR) | nRF9151 SMA DK (EASNFW-CLOUD) |
+|---|---|---|
+| TX to RX | P1.09 (TX) | P0.03 (RX) |
+| RX from TX | P1.08 (RX) | P0.02 (TX) |
+| RTS to CTS | P1.11 (RTS) | P0.07 (CTS) |
+| CTS from RTS | P1.10 (CTS) | P0.06 (RTS) |
 
-Requirements include Python packages from
-`env-cfg/docs-requirements.txt`, Doxygen, Java, and a PlantUML jar referenced
-by `PLANTUML_JAR`.
+Use a common ground between boards.
 
-Quick build:
+The external PUI Audio DMM-4026-B-I2S-R microphone connects to the
+nRF5340 Audio DK P10 codec header:
+
+| Microphone pin | P10 signal / nRF5340 pin |
+|---|---|
+| 3, VDD | Compatible 1.8 V or 3.3 V supply |
+| 4, GND | Ground |
+| 6, SCK/BCLK | BCLK / P0.14 |
+| 5, WS/LRCLK | FSYNC / P0.16 |
+| 7, SD | DOUT / P0.15 (microphone output to I2S SDIN) |
+| 1, L/R | Ground (left slot) |
+| 2, CONFIG | Ground (normal single-microphone mode) |
+
+Do not hot-plug the microphone while powered; keep signal voltage within the
+Audio DK I/O limits.
+
+For the external BME688-compatible sensor, connect SDA to EASNFW-SENSOR I2C1
+P1.02 and SCL to P1.03; the configured I2C address is `0x76`. Connect
+compatible power and common ground. The firmware reports temperature,
+pressure, relative humidity and gas resistance; gas resistance is not a VOC
+concentration.
+
+The nRF5340 Audio DK microSD holder uses SPI4: SCK P0.08, MOSI P0.09,
+MISO P0.10 and CS P0.11. See the introduction's
+[microSD signal pinout and record path](docs/sphinx/source/chapters/introduction.rst#mass-storage).
+
+## Build and flash
+
+Install nRF Connect SDK v3.4.2 and launch its configured toolchain terminal;
+the [development guide](docs/sphinx/source/chapters/developing_easnfw.rst)
+has Linux, macOS and Windows setup details. Run builds from the repository root.
+Confirm the SDK version and inspect the resulting build configuration.
+
+**Default EASNFW-SENSOR development image:**
+
+```sh
+west build --sysbuild --pristine -b nrf5340_audio_dk/nrf5340/cpuapp fw/easnfw-sensor/app -d fw/easnfw-sensor/app/build
+```
+
+**EASNFW-CLOUD non-verification image (default):**
+
+```sh
+west build --sysbuild --pristine -b nrf9151dk/nrf9151/ns fw/easnfw-cloud/app -d fw/easnfw-cloud/app/build
+```
+
+EASNFW-SENSOR also supports `prod.conf`, `dbg.conf` and `verif.conf`. Select
+one by adding `-- -DEXTRA_CONF_FILE=<fragment>` to its build command; omit the
+extra fragment for the default development image. EASNFW-CLOUD verification
+builds use `-- -DEXTRA_CONF_FILE=verif.conf`; its normal build has no real
+cloud backend. Both applications use MCUboot and
+ECDSA-P256 image signing. Use the authorized release key for production, not
+the SDK development key; see the development guide for signing and update
+artifact constraints.
+
+Before flashing, verify the board, build directory and unique debug-probe ID.
+The repository's EASNFW-CLI uses `west flash -d BUILD --no-rebuild --dev-id
+ID`; check the installed NCS v3.4.2 runner help before using these options
+manually. Do not rely on the first detected probe when multiple boards are
+connected. Flash only the matching build:
+
+```sh
+west flash -d fw/easnfw-sensor/app/build --no-rebuild --dev-id SENSOR_PROBE_ID
+```
+
+```sh
+west flash -d fw/easnfw-cloud/app/build --no-rebuild --dev-id CLOUD_PROBE_ID
+```
+
+Flashing replaces the selected board's firmware.
+
+## Logging and debugging
+
+Development builds log through the board's USB serial interface. EASNFW-SENSOR
+uses the default INFO log level; `dbg.conf` raises it to DEBUG. The
+EASNFW-SENSOR production configuration disables logging. Verification
+EASNFW-SENSOR routes shell output and application logs through the same serial
+shell at 115200 baud. Use one terminal at a time on that serial port, or use
+EASNFW-CLI as described in the [verification chapter](docs/sphinx/source/chapters/verification.rst).
+
+From EASNFW-SENSOR-SHELL on a verification image, the diagnostic commands
+include:
+
+```text
+fatal_status
+diagnostic_status
+diagnostic_context sensor
+nvs_status sensor
+debug_delivery_test sensor
+debug_delivery_status
+```
+
+`nvs_status` reports whether the NVS partition mounted; it does not dump NVS
+or flash. `debug_delivery_test` queues a synthetic diagnostic and its status
+reports simulated delivery only, not a cloud upload. The repository has no
+full-flash-dump decoder or validated dump procedure. The watchdog-contract
+parser described in the verification guide only interprets protected MCUboot
+image metadata; it is not a raw flash-dump decoder.
+
+## Verification and dependencies
+
+The verification chapter covers EASNFW-CLI setup, supported cases, board
+preparation, test dependencies and result interpretation. For EASNFW-CLI,
+install its Python dependencies and editable package in the configured NCS
+environment:
+
+```sh
+python -m pip install -r env-cfg/easnfwcli-requirements.txt
+python -m pip install -e tools/easnfwcli
+```
+
+For documentation, install `env-cfg/docs-requirements.txt`, Doxygen and Java,
+and set `PLANTUML_JAR` to an installed PlantUML jar. Then build directly:
 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r env-cfg/docs-requirements.txt
-bash build_docs.sh
+export PLANTUML_JAR=/path/to/plantuml.jar
+sphinx-build -b html docs/sphinx/source docs/sphinx/build/html
 ```
 
-The output is written to `docs/sphinx/build/html`.
-
-## Building the firmware
-
-1. Install the command line version of nRF Connect SDK v3.4.2 as per
-   [Installing the nRF Connect
-   SDK](https://nrfconnectdocs.nordicsemi.com/ncs/3.4.0/nrf/installation/install_ncs.html).
-2. Start the toolchain environment with (also from [Installing the nRF Connect SDK](https://nrfconnectdocs.nordicsemi.com/ncs/latest/nrf/installation/install_ncs.html)):
-
-    **Linux:**
-
-    ```
-    nrfutil sdk-manager toolchain launch --ncs-version v3.4.2 --shell
-
-    ```
-
-    **macOS:**
-
-    ```
-    nrfutil sdk-manager toolchain launch --ncs-version v3.4.2 --shell
-    ```
-
-    **Windows:**
-
-    ```
-    nrfutil sdk-manager toolchain launch --ncs-version v3.4.2 --terminal
-    ```
-
-3. Run the script to define the required environment variables (assuming the
-   default locations were used to install nRF Connect SDK):
-
-    **Linux:**
-
-    ```
-    source ~/ncs/v3.4.2/zephyr/zephyr-env.sh
-
-    ```
-
-    **macOS:**
-
-    ```
-    source /opt/nordic/ncs/v3.4.2/zephyr/zephyr-env.sh
-
-    ```
-
-    **Windows:**
-
-    ```
-    C:\ncs\v3.4.2\zephyr\zephyr-env.cmd
-    ```
-
-4. At the root of the repository, build EASNFW-SENSOR with:
-
-    ```
-    west build --sysbuild --pristine -b nrf5340_audio_dk/nrf5340/cpuapp fw/easnfw-sensor/app --build-dir fw/easnfw-sensor/app/build
-    ```
-
-    and EASNFW-CLOUD with:
-
-    ```
-    west build --sysbuild --pristine -b nrf9151dk/nrf9151/ns fw/easnfw-cloud/app --build-dir fw/easnfw-cloud/app/build
-    ```
-
-    EASNFW-CLOUD uses the non-secure nRF9151 target because the LTE modem
-    library and network date-time service require non-secure execution.
-
-    EASNFW-SENSOR defaults to a development image; EASNFW-CLOUD defaults to a
-    non-verification image. To change the configuration, pass a Kconfig
-    fragment using `-DEXTRA_CONF_FILE=/path/relative/to/the/application/fragment.conf`.
-    For example, EASNFW-SENSOR and EASNFW-CLOUD verification images use
-    `verif.conf`. EASNFW-SENSOR image choices are `PROD`, `DEV` (the
-    default), `DBG`, and `VERIF`.
-
-Both applications enable MCUboot with ECDSA-P256 image verification and
-swap-based rollback. The SDK's development signing key is used by default;
-never ship an image built with that key. Keep the production private key outside
-the repository and select it at build time, for example:
-
-```sh
-west build --sysbuild --pristine -b nrf5340_audio_dk/nrf5340/cpuapp \
-  fw/easnfw-sensor/app --build-dir fw/easnfw-sensor/app/build \
-  -- -DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=/secure/path/easnfw-signing.pem
-```
-
-The EASNFW-CLOUD build uses the same `SB_CONFIG_BOOT_SIGNATURE_KEY_FILE`
-override with its nRF9151 non-secure board target. EASNFW-SENSOR confirms the
-running image after its local initialization succeeds; EASNFW-CLOUD confirms it
-after local initialization and LTE connection setup succeed. Neither waits for
-LTE registration or UTC. An unconfirmed candidate is eligible for MCUboot
-rollback on a subsequent reset; selected fatal errors can trigger bounded
-recovery resets. Initialization-failure rollback was verified on both boards
-using isolated candidates with forced startup failures. Automatic update
-discovery and download, update authorization, and coordinated rollout remain
-unimplemented.
-
-## Running EASNFW-SENSOR MCUboot test cases
-
-Install and run EASNFW-CLI in an activated nRF Connect SDK environment (with
-`ZEPHYR_BASE` set, as the requirements file includes the SDK's MCUboot
-imgtool requirements), after identifying the EASNFW-SENSOR board's serial port
-and debug probe ID:
-
-```sh
-python -m pip install -r env-cfg/easnfwcli-requirements.txt
-python -m pip install -e tools/easnfwcli
-easnfwcli --common-prep --port SENSOR_PORT --device-id SENSOR_SERIAL easnfw-common-req-001-tc-001
-```
-
-TC-001 through TC-004 are supported for EASNFW-SENSOR. The first run builds and
-flashes the common verification image; subsequent runs can omit
-`--common-prep`. Each case prepares its candidate by default. After each case,
-EASNFW-CLI checks the running version and restores the retained verification
-image if the versions differ or the running version cannot be checked.
-Simulated-update cases are available as
-`easnfw-cloud-req-007-tc-001` through `easnfw-cloud-req-007-tc-008`; they
-require both board IDs, LTE-M and watchdog-enabled verification builds.
-See the [verification chapter](docs/sphinx/source/chapters/verification.rst)
-for dependencies, stage options, and restoration details.
+The generated site is written to `docs/sphinx/build/html`.

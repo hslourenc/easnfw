@@ -2,6 +2,143 @@
 Verification
 ************
 
+Verification Approaches
+=======================
+
+The :doc:`test_cases` chapter identifies each requirement-based case as either:
+
+* **Board:** runs the firmware on the target hardware. EASNFW-CLI can automate
+  interactions through EASNFW-SENSOR-SHELL and, where needed, IFL. Such cases
+  exercise the hardware and firmware paths described in the case; simulated
+  faults or backends do not establish the behavior of the real counterpart.
+* **Native:** runs firmware code on the host using Zephyr's ``native_sim``
+  target, with simulated hardware or substituted dependencies. Native cases
+  can exercise internal states and failures that are difficult to reproduce on
+  hardware, but do not validate physical devices or signal quality.
+
+EASNFW-CLI's own Python unit tests are a third kind of test: they test the
+tool's orchestration and response handling with test doubles, rather than
+testing a board. EASNFW-CLI runs board cases, not the native cases.
+After installing its dependencies as described below, run its unit tests from
+the repository root with::
+
+   python -m unittest discover -s tools/easnfwcli -p 'test_*.py'
+
+The unit tests deliberately exercise failure reporting, so error messages in
+their output do not by themselves indicate a failed test run.
+
+.. _native_test_usage:
+
+Running Native Tests
+====================
+
+The following commands use Linux and nRF Connect SDK v3.4.2 with its
+toolchain, Zephyr environment and ``west`` available. See
+:ref:`section_easnfwcli_usage_set_up_env` for toolchain setup. ``native_sim``
+requires a supported native host toolchain; these commands have not been
+validated on Windows or macOS.
+
+From the repository root in the activated toolchain shell, choose a build
+directory outside the repository and save the repository path::
+
+   REPO="$PWD"
+   BUILD_ROOT="$HOME/easnfw-native-builds"
+   mkdir -p "$BUILD_ROOT"
+   cd "$ZEPHYR_BASE/.."
+   west build --no-sysbuild -b native_sim/native/64 \
+     -s "$REPO/fw/shared/initialization/tests" -d "$BUILD_ROOT/initialization"
+   (cd "$BUILD_ROOT/initialization" && ./zephyr/zephyr.exe -flash_in_ram)
+
+The executable returns a nonzero status on test failure and prints
+``PROJECT EXECUTION SUCCESSFUL`` when the suite passes. Error-level logs can
+be expected when tests deliberately inject failures. The initialization suite
+uses simulated flash: ``-flash_in_ram`` starts it erased on every run. Without
+this option the simulator may create or reuse ``flash.bin`` in its current
+working directory, causing tests to affect one another. Do not point it at
+firmware images or other data.
+
+To run another suite, substitute its source and build directory in the same
+``west build`` command. Run its ``zephyr/zephyr.exe`` from its build directory.
+The other suites below do not need ``-flash_in_ram``; options depend on the
+drivers enabled by each executable.
+
+.. list-table:: Native suite source directories
+   :header-rows: 1
+
+   * - Suite
+     - Source directory relative to the repository root
+   * - Initialization, IFL, storage, receiver and sensor interfaces
+     - ``fw/shared/initialization/tests``
+   * - Error handling
+     - ``fw/shared/error_handling/tests``
+   * - Record storage and acquisition
+     - ``fw/easnfw-sensor/app/tests/record_store``
+   * - Periodic acquisition
+     - ``fw/easnfw-sensor/app/tests/periodic``
+   * - Debug delivery
+     - ``fw/easnfw-cloud/app/tests/debug``
+   * - Update service
+     - ``fw/easnfw-cloud/app/tests/update_service``
+   * - Update activation
+     - ``fw/easnfw-cloud/app/tests/update_activation``
+
+For example, build and run the error-handling suite::
+
+   west build --no-sysbuild -b native_sim/native/64 \
+     -s "$REPO/fw/shared/error_handling/tests" -d "$BUILD_ROOT/error-handling"
+   (cd "$BUILD_ROOT/error-handling" && ./zephyr/zephyr.exe)
+
+Use the native executable's ``-test`` option to select a named test. For
+example, the secondary-slot case is::
+
+   (cd "$BUILD_ROOT/initialization" && ./zephyr/zephyr.exe -flash_in_ram \
+     -test=fw_upgrade::test_pending_and_unconfirmed_images_preserve_secondary_slot)
+
+For the two nonfatal logging cases, build the error-handling suite as above
+and run::
+
+   (cd "$BUILD_ROOT/error-handling" && ./zephyr/zephyr.exe \
+     -test=error_handling::test_yx_nonfatal_error_is_logged)
+
+Running one selected test does not run other tests in the suite. Check the
+individual test result as well as the final result.
+
+Two additional IFL codec and parser tests are ordinary host C programs, not
+Zephyr suites. With a C11 compiler available, build and run them using the
+same ``REPO`` and ``BUILD_ROOT`` variables::
+
+   cc -std=c11 -Wall -Wextra -Werror \
+     "$REPO/fw/shared/ifl/ifl.c" "$REPO/fw/shared/ifl/tests/ifl_codec_test.c" \
+     -o "$BUILD_ROOT/ifl_codec_test"
+   "$BUILD_ROOT/ifl_codec_test"
+   cc -std=c11 -Wall -Wextra -Werror \
+     "$REPO/fw/shared/ifl/ifl.c" "$REPO/fw/shared/ifl/ifl_parser.c" \
+     "$REPO/fw/shared/ifl/tests/ifl_parser_test.c" -o "$BUILD_ROOT/ifl_parser_test"
+   "$BUILD_ROOT/ifl_parser_test"
+
+.. _board_fault_injection:
+
+Board Fault Injection
+=====================
+
+Verification images expose controlled injection through EASNFW-SENSOR-SHELL
+and, for EASNFW-CLOUD, IFL. EASNFW-CLI uses these controls where appropriate
+to exercise production paths and observe their results. For example,
+``ifl_fault`` discards selected replies after parsing, ``ifl_chunk_fault``
+forces one receive chunk down the queue-full loss path, and ``ifl_uart_event``
+simulates some UART events while the disabled event restarts actual reception.
+These controls do not reproduce an electrical link fault or sustained queue
+pressure.
+
+The fatal-error controls exercise error-handling paths using isolated
+verification NVS entries rather than product diagnostic and reset-history
+entries. A recovery-reset injection can reset the target; a non-reset fatal
+injection can latch acquisition stop until reset. Inspect test status before
+retrying or clearing an uncertain injection. Some update cases instead use
+separately built candidates that inject an initialization failure. See the
+individual commands and cases below for required firmware, cleanup and
+limitations. A successful simulated delivery is not a cloud copy.
+
 Verification Infrastructure
 ===========================
 

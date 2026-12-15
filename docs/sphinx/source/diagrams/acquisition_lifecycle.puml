@@ -1,0 +1,59 @@
+@startuml
+title EASNFW-SENSOR Startup and Product Record Lifecycle
+skinparam shadowing false
+
+start
+:init_run(EASNFW-SENSOR);
+note right
+NVS, Error Handling and IFL startup;
+peer firmware-information exchange.
+end note
+:Mount existing SD filesystem\n(without formatting);
+:Initialize environmental sensor\nand configure microphone I2S;
+:Start Cloud Readiness Thread;
+:Attempt local image confirmation;
+
+while (LTE registered and valid UTC?) is (No)
+  :Request EASNFW-CLOUD status over IFL;
+  :Wait configured UTC polling interval;
+endwhile (Yes)
+:Queue sensor power-on payload in RAM;
+:Start pending product-record scheduling;
+
+if (Verification image?) then (Yes)
+  :Automatic product delivery\nand acquisition are disabled;
+else (No)
+  fork
+    :Scan product namespace;
+    while (Pending eligible record?) is (Yes)
+      :Validate version 2 record,\nlength and CRC;
+      :Request simulated delivery\nin bounded IFL blocks;
+      if (Completion acknowledged?) then (Yes)
+        :Remove only after identity check;
+      else (No)
+        :Retain record and retry later;
+      endif
+    endwhile (No)
+  fork again
+    while (Stop latched?) is (No)
+      :Request current UTC over IFL;
+      if (UTC available?) then (Yes)
+        :Read environmental sample;
+        :Capture PCM16 blocks from I2S;
+        :Append to local record;
+        :Write and sync CRC commit footer;
+        :Wait configured inter-track interval;
+      else (No)
+        :Wait configured polling interval;
+      endif
+    endwhile (Yes)
+  end fork
+endif
+
+while (Power-on payload acknowledged?) is (No)
+  :Request simulated delivery;
+  :Wait configured UTC polling interval on error;
+endwhile (Yes)
+:Log protocol acknowledgement;\nnothing is stored in a cloud service;
+stop
+@enduml

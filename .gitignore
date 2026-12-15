@@ -13,6 +13,7 @@ tc-*/
 __pycache__
 *.egg-info/
 /boards_info
+/agents/boards_info.txt
 /tools/easnfwcli/images/
 /tools/easnfwcli/build/
 /tools/easnfwcli/runs/

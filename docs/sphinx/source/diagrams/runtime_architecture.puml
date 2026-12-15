@@ -1,0 +1,55 @@
+@startuml
+title EASNFW Runtime Components and External Interfaces
+left to right direction
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+skinparam shadowing false
+
+package "EASNFW-SENSOR" {
+  [Initialization\nNVS, Error Handling, IFL] as SensorInit
+  [Readiness and\npower-on payload] as Readiness
+  [Sensors and\nacquisition] as Acquisition
+  [Record storage\nand delivery] as Records
+  database "NVS" as SensorNVS
+  component "IFL endpoint" as SensorIFL
+}
+
+package "EASNFW-CLOUD" {
+  [Initialization\nNVS, Error Handling, IFL] as CloudInit
+  [LTE connectivity\nand UTC status] as Connectivity
+  [Debug aggregation\nand update coordination] as Services
+  component "Payload / update source adapter\nnormal image: unavailable\nverification: in-memory mock" as Backend
+  database "NVS" as CloudNVS
+  component "IFL endpoint" as CloudIFL
+}
+
+cloud "Cellular network\nLTE-M" as Network
+cloud "Application cloud service\nnot implemented by current adapter" as Cloud
+component "Environmental sensor" as Environment
+component "Microphone / I2S" as Microphone
+database "SD card\nFAT records" as SD
+component "Operator / host tools" as Host
+
+SensorInit --> SensorNVS
+CloudInit --> CloudNVS
+SensorInit --> SensorIFL
+CloudInit --> CloudIFL
+SensorIFL <--> CloudIFL : IFL UART\n1 Mbaud
+Acquisition --> Environment : I2C
+Acquisition --> Microphone : I2S
+Acquisition --> Records : append PCM16 + metadata
+Records --> SD : versioned records
+Readiness --> SensorIFL : status / payload protocol
+Connectivity --> Network : registration + time
+Services --> CloudIFL : debug / update / mock delivery
+Services --> Backend : payload and candidate APIs
+Backend ..> Cloud : no production transport
+SensorInit .. Host : USB/UART logging and verification
+CloudInit .. Host : USB/UART logging and verification
+
+note bottom of Backend
+LTE registration is real modem connectivity.
+Verification mocks accept protocol transfers in RAM
+but do not create a cloud copy.
+end note
+@enduml

@@ -7,6 +7,11 @@ These requirements apply to both EASNFW-SENSOR and EASNFW-CLOUD.
 Variables, constants and structures are described in :doc:`data_dictionary`,
 and objects such as threads, queues and semaphores in :doc:`objects`.
 
+The external API links below describe upstream facilities. Zephyr and MCUboot
+links are not pinned to the SDK version; the project targets nRF Connect SDK
+3.4.2 (see ``README.md``). They do not establish behavior on a particular
+board or prove that a requirement has been verified.
+
 Initialization
 ==============
 
@@ -35,6 +40,24 @@ When the application is booted, the Initialization module shall:
 #. if NVS initialization failed and Error Handling module initialization
    succeeded, return the NVS initialization error
 
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/initialization/initialization.c`` - orders common initialization
+  and error reporting.
+* ``fw/shared/nvs/nvs_store.c`` - wraps the NVS entry operations.
+* ``fw/shared/error_handling/error_handling.c`` - latches and reports errors.
+* ``fw/shared/ifl/ifl.c`` - owns IFL request admission, request records and
+  frame encoding.
+
+**External dependencies**
+
+* `Zephyr NVS
+  <https://docs.zephyrproject.org/latest/services/storage/nvs/nvs.html>`__
+  stores the project's flash-backed entries.
+
 Verification
 ^^^^^^^^^^^^
 
@@ -53,6 +76,26 @@ Requirement Statement
 When the application is booted, the Initialization module shall initialize the
 Error Handling module by ensuring the Error Handling Queue is ready for use
 and, if it is ready, creating and starting the Error Handling Thread.
+
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/initialization/initialization.c`` - orders common initialization
+  and error reporting.
+* ``fw/shared/error_handling/error_handling.c`` - latches and reports errors.
+* ``fw/shared/error_handling/thread_error_handling.c`` - consumes fatal signals
+  and queued errors.
+
+**External dependencies**
+
+* `Zephyr message queues
+  <https://docs.zephyrproject.org/latest/kernel/services/data_passing/message_queues.html>`__
+  provide bounded message passing.
+* `Zephyr threads
+  <https://docs.zephyrproject.org/latest/kernel/services/threads/index.html>`__
+  provide worker scheduling and thread lifecycle.
 
 Verification
 ^^^^^^^^^^^^
@@ -120,6 +163,55 @@ When handling the first latched fatal error, the Error Handling Thread shall:
 #. attempt to queue the snapshot and persistence result for debug publication,
    and log a failure to queue it
 
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/error_handling/error_handling.c`` - latches and reports errors.
+* ``fw/shared/error_handling/thread_error_handling.c`` - consumes fatal signals
+  and queued errors.
+* ``fw/shared/error_handling/error_policy.c`` - selects fatal actions and
+  initiates reset or snapshot handling.
+* ``fw/shared/error_handling/reset_store.c`` - loads and persists reset history
+  before an allowed reset.
+* ``fw/shared/error_handling/reset_history.c`` - validates, encodes and
+  evaluates the bounded reset history.
+* ``fw/shared/error_handling/diagnostic_store.c`` - encodes and persists
+  diagnostic snapshots and context.
+* ``fw/shared/nvs/nvs_store.c`` - wraps the NVS entry operations.
+* ``fw/easnfw-sensor/app/src/main.c`` - runs local startup and supplies the
+  acquisition-stop hooks.
+* ``fw/easnfw-sensor/app/src/acquisition.c`` - coordinates sampling, block
+  writes, commit and stop handling.
+* ``fw/easnfw-cloud/app/src/main.c`` - starts EASNFW-CLOUD services and supplies
+  the fatal peer-stop hook.
+* ``fw/easnfw-sensor/app/src/diagnostic_publish.c`` - publishes the
+  EASNFW-SENSOR snapshot over IFL.
+* ``fw/easnfw-cloud/app/src/debug_payload.c`` - queues the EASNFW-CLOUD snapshot
+  for debug delivery.
+* ``fw/shared/error_handling/diagnostic_message.c`` - encodes and decodes fatal
+  publication messages.
+* ``fw/easnfw-sensor/app/src/diagnostic_context.c`` - collects EASNFW-SENSOR
+  diagnostic state.
+* ``fw/easnfw-cloud/app/src/diagnostic_context.c`` - collects EASNFW-CLOUD
+  diagnostic state.
+
+**External dependencies**
+
+* `Zephyr message queues
+  <https://docs.zephyrproject.org/latest/kernel/services/data_passing/message_queues.html>`__
+  provide bounded message passing.
+* `Zephyr semaphores
+  <https://docs.zephyrproject.org/latest/kernel/services/synchronization/semaphores.html>`__
+  provide worker signaling and timed waits.
+* `Zephyr NVS
+  <https://docs.zephyrproject.org/latest/services/storage/nvs/nvs.html>`__
+  stores the project's flash-backed entries.
+* `Zephyr reboot API
+  <https://docs.zephyrproject.org/latest/doxygen/html/reboot_8h_source.html>`__
+  provides the system reset operation requested by project policy.
+
 Verification
 ^^^^^^^^^^^^
 
@@ -152,6 +244,26 @@ When the IFL Command RX Thread receives ``IFL_CMD_DIAGNOSTIC_CONTEXT``, it shall
 #. reject a request containing a payload
 #. otherwise collect the local diagnostic context and return its encoded state
 #. if the context cannot be encoded, reject the request
+
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/ifl/thread_ifl_command_rx.c`` - dispatches commands and sends
+  acknowledgments and responses.
+* ``fw/shared/error_handling/diagnostic_store.c`` - encodes and persists
+  diagnostic snapshots and context.
+* ``fw/easnfw-sensor/app/src/diagnostic_context.c`` - collects EASNFW-SENSOR
+  diagnostic state.
+* ``fw/easnfw-cloud/app/src/diagnostic_context.c`` - collects EASNFW-CLOUD
+  diagnostic state.
+
+**External dependencies**
+
+* `Zephyr asynchronous UART
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/uart.html>`__
+  provides receive and transmit APIs and terminal events.
 
 Verification
 ^^^^^^^^^^^^
@@ -230,6 +342,41 @@ module shall:
 
    #. update ``g_ifl_init_status`` with ``IFL_INIT_STATUS_SUCCESS``
    #. open transmission request admission and release the startup gate
+
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/initialization/initialization.c`` - orders common initialization
+  and error reporting.
+* ``fw/shared/ifl/ifl.c`` - owns IFL request admission, request records and
+  frame encoding.
+* ``fw/shared/ifl/ifl_uart.c`` - owns asynchronous UART buffers, events and
+  transmission.
+* ``fw/shared/ifl/thread_ifl_parser.c`` - queues decoded frames from received
+  chunks.
+* ``fw/shared/ifl/ifl_parser.c`` - assembles, bounds and decodes incremental
+  frames.
+* ``fw/shared/ifl/thread_ifl_command_tx.c`` - executes queued commands and
+  matches acknowledgments and responses.
+* ``fw/shared/ifl/thread_ifl_command_rx.c`` - dispatches commands and sends
+  acknowledgments and responses.
+
+**External dependencies**
+
+* `Zephyr asynchronous UART
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/uart.html>`__
+  provides receive and transmit APIs and terminal events.
+* `Zephyr threads
+  <https://docs.zephyrproject.org/latest/kernel/services/threads/index.html>`__
+  provide worker scheduling and thread lifecycle.
+* `Zephyr message queues
+  <https://docs.zephyrproject.org/latest/kernel/services/data_passing/message_queues.html>`__
+  provide bounded message passing.
+* `Zephyr semaphores
+  <https://docs.zephyrproject.org/latest/kernel/services/synchronization/semaphores.html>`__
+  provide worker signaling and timed waits.
 
 Verification
 ^^^^^^^^^^^^
@@ -330,6 +477,32 @@ When the IFL module initialization succeeds, the Initialization module shall:
    #. update ``g_peer_handshake_status`` with
       ``PEER_HANDSHAKE_STATUS_SUCCESS``
 
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/initialization/initialization.c`` - collects local information,
+  sends the handshake and records the result and peer state.
+* ``fw/shared/ifl/ifl.c`` - owns IFL request admission, request records and
+  frame encoding.
+* ``fw/shared/ifl/thread_ifl_command_tx.c`` - executes queued commands and
+  matches acknowledgments and responses.
+* ``fw/shared/ifl/thread_ifl_command_rx.c`` - dispatches commands and sends
+  acknowledgments and responses.
+
+**External dependencies**
+
+* `Zephyr hardware information API
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/hwinfo.html>`__
+  provides the local reset cause.
+* `Zephyr message queues
+  <https://docs.zephyrproject.org/latest/kernel/services/data_passing/message_queues.html>`__
+  provide bounded message passing.
+* `Zephyr semaphores
+  <https://docs.zephyrproject.org/latest/kernel/services/synchronization/semaphores.html>`__
+  provide worker signaling and timed waits.
+
 Verification
 ^^^^^^^^^^^^
 
@@ -377,6 +550,27 @@ module shall:
       * EASNFW-CLOUD's version
       * the nRF9151 reset reason
 
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/ifl/thread_ifl_command_rx.c`` - dispatches commands and sends
+  acknowledgments and responses.
+* ``fw/shared/initialization/initialization.c`` - reads local firmware
+  information and records peer information.
+* ``fw/shared/ifl/ifl.c`` - owns IFL request admission, request records and
+  frame encoding.
+
+**External dependencies**
+
+* `Zephyr hardware information API
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/hwinfo.html>`__
+  provides the local reset cause.
+* `Zephyr asynchronous UART
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/uart.html>`__
+  provides receive and transmit APIs and terminal events.
+
 Verification
 ^^^^^^^^^^^^
 
@@ -410,6 +604,25 @@ trailer, mcuboot shall validate the candidate image. If the candidate image
 fails validation, mcuboot shall reject the candidate image and boot the
 application from the existing primary-slot image. If the candidate image passes
 validation, mcuboot shall boot the application from the candidate image.
+
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/easnfw-sensor/app/prj.conf`` - enables the MCUboot application
+  integration.
+* ``fw/easnfw-cloud/app/prj.conf`` - enables the MCUboot application
+  integration.
+* ``fw/easnfw-sensor/app/sysbuild.conf`` - selects MCUboot and ECDSA-P256
+  verification.
+* ``fw/easnfw-cloud/app/sysbuild.conf`` - selects MCUboot and ECDSA-P256
+  verification.
+
+**External dependencies**
+
+* `MCUboot design <https://docs.mcuboot.com/design.html>`__ describes boot image
+  validation, swap and revert behavior.
 
 Verification
 ^^^^^^^^^^^^
@@ -450,6 +663,25 @@ After a client starts an upload, the Firmware Upgrade module shall retain its
 ownership until that client cancels the upload or the firmware resets. A
 cancellation shall fail while the slot is needed for a pending swap or rollback.
 
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/fw_upgrade/fw_upgrade.c`` - serializes secondary-slot operations
+  and enforces ownership and swap-state guards.
+* ``fw/shared/fw_upgrade/receiver.c`` - uses the guarded upgrade operations for
+  automatic reception.
+* ``fw/shared/verification/upload.c`` - uses them for verification uploads.
+
+**External dependencies**
+
+* `Zephyr MCUboot image control API
+  <https://docs.zephyrproject.org/latest/doxygen/html/group__mcuboot__api.html>`__
+  provides image state and upgrade/confirmation operations.
+* `MCUboot design <https://docs.mcuboot.com/design.html>`__ describes boot image
+  validation, swap and revert behavior.
+
 Verification
 ^^^^^^^^^^^^
 
@@ -488,6 +720,47 @@ image confirmation.
 
 If image confirmation or the fatal-state query fails, the Initialization
 module shall log the failure.
+
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/easnfw-sensor/app/src/main.c`` - runs local startup and supplies the
+  acquisition-stop hooks.
+* ``fw/easnfw-sensor/app/src/mass_storage.c`` - mounts mass storage.
+* ``fw/easnfw-sensor/app/src/sensors.c`` - implements environmental sampling and
+  microphone capture.
+* ``fw/easnfw-sensor/app/src/cloud_readiness.c`` - polls readiness and starts
+  the subsequent workers.
+* ``fw/easnfw-cloud/app/src/main.c`` - starts EASNFW-CLOUD services and supplies
+  the fatal peer-stop hook.
+* ``fw/easnfw-cloud/app/src/connectivity.c`` - maintains LTE registration and
+  UTC status.
+* ``fw/easnfw-cloud/app/src/power_on.c`` - queues the EASNFW-CLOUD power-on
+  payload.
+* ``fw/easnfw-cloud/app/src/debug_payload.c`` - starts the debug worker.
+* ``fw/shared/initialization/initialization.c`` - checks fatal and trial state
+  before confirming the image.
+* ``fw/shared/fw_upgrade/fw_upgrade.c`` - wraps image confirmation.
+* ``fw/shared/fw_upgrade/trial.c`` - records trial state when automatic update
+  is enabled.
+* ``fw/shared/trial_watchdog/application.c`` - checks the watchdog contract when
+  configured.
+
+**External dependencies**
+
+* `Zephyr MCUboot image control API
+  <https://docs.zephyrproject.org/latest/doxygen/html/group__mcuboot__api.html>`__
+  provides image state and upgrade/confirmation operations.
+* `MCUboot design <https://docs.mcuboot.com/design.html>`__ describes boot image
+  validation, swap and revert behavior.
+* `Zephyr NVS
+  <https://docs.zephyrproject.org/latest/services/storage/nvs/nvs.html>`__
+  stores the project's flash-backed entries.
+* `nRF Connect SDK 3.4.2 LTE link control
+  <https://github.com/nrfconnect/sdk-nrf/blob/v3.4.2/doc/nrf/libraries/modem/lte_lc.rst>`__
+  provides LTE registration state and connection setup.
 
 Verification
 ^^^^^^^^^^^^
@@ -614,6 +887,25 @@ shall:
 #. return the request with status ``IFL_TX_REQ_STATUS_SUCCESS`` and the results
    of the transmission
 
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/ifl/ifl.c`` - owns IFL request admission, request records and
+  frame encoding.
+* ``fw/shared/ifl/thread_ifl_command_tx.c`` - executes queued commands and
+  matches acknowledgments and responses.
+
+**External dependencies**
+
+* `Zephyr message queues
+  <https://docs.zephyrproject.org/latest/kernel/services/data_passing/message_queues.html>`__
+  provide bounded message passing.
+* `Zephyr semaphores
+  <https://docs.zephyrproject.org/latest/kernel/services/synchronization/semaphores.html>`__
+  provide worker signaling and timed waits.
+
 Verification
 ^^^^^^^^^^^^
 
@@ -649,6 +941,25 @@ module shall:
 #. else:
 
    #. return the request with status ``IFL_TX_REQ_STATUS_SUCCESS``
+
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/ifl/ifl.c`` - owns IFL request admission, request records and
+  frame encoding.
+* ``fw/shared/ifl/thread_ifl_command_tx.c`` - executes queued commands and
+  matches acknowledgments and responses.
+
+**External dependencies**
+
+* `Zephyr message queues
+  <https://docs.zephyrproject.org/latest/kernel/services/data_passing/message_queues.html>`__
+  provide bounded message passing.
+* `Zephyr semaphores
+  <https://docs.zephyrproject.org/latest/kernel/services/synchronization/semaphores.html>`__
+  provide worker signaling and timed waits.
 
 Verification
 ^^^^^^^^^^^^
@@ -832,6 +1143,31 @@ The IFL Command TX Thread shall:
 
 #. go to **IFL Command TX Thread Main Loop**
 
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/ifl/thread_ifl_command_tx.c`` - executes queued commands and
+  matches acknowledgments and responses.
+* ``fw/shared/ifl/ifl.c`` - owns IFL request admission, request records and
+  frame encoding.
+* ``fw/shared/ifl/ifl_uart.c`` - owns asynchronous UART buffers, events and
+  transmission.
+* ``fw/shared/error_handling/error_handling.c`` - latches and reports errors.
+
+**External dependencies**
+
+* `Zephyr message queues
+  <https://docs.zephyrproject.org/latest/kernel/services/data_passing/message_queues.html>`__
+  provide bounded message passing.
+* `Zephyr semaphores
+  <https://docs.zephyrproject.org/latest/kernel/services/synchronization/semaphores.html>`__
+  provide worker signaling and timed waits.
+* `Zephyr asynchronous UART
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/uart.html>`__
+  provides receive and transmit APIs and terminal events.
+
 Verification
 ^^^^^^^^^^^^
 
@@ -923,6 +1259,28 @@ The IFL Command RX Thread shall:
 
 #. go to **IFL Command RX Thread Main Loop**
 
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/ifl/thread_ifl_command_rx.c`` - dispatches commands and sends
+  acknowledgments and responses.
+* ``fw/shared/ifl/ifl.c`` - owns IFL request admission, request records and
+  frame encoding.
+* ``fw/shared/ifl/ifl_uart.c`` - owns asynchronous UART buffers, events and
+  transmission.
+* ``fw/shared/error_handling/error_handling.c`` - latches and reports errors.
+
+**External dependencies**
+
+* `Zephyr message queues
+  <https://docs.zephyrproject.org/latest/kernel/services/data_passing/message_queues.html>`__
+  provide bounded message passing.
+* `Zephyr asynchronous UART
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/uart.html>`__
+  provides receive and transmit APIs and terminal events.
+
 Verification
 ^^^^^^^^^^^^
 
@@ -971,6 +1329,26 @@ any later receive event:
    #. put a message in the Error Handling Queue containing the
       ``ERR_IFL_RX_CHUNK_QUEUE_FULL`` error without waiting
 
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/ifl/ifl_uart.c`` - owns asynchronous UART buffers, events and
+  transmission.
+* ``fw/shared/error_handling/error_handling.c`` - latches and reports errors.
+* ``fw/shared/ifl/thread_ifl_parser.c`` - queues decoded frames from received
+  chunks.
+
+**External dependencies**
+
+* `Zephyr asynchronous UART
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/uart.html>`__
+  provides receive and transmit APIs and terminal events.
+* `Zephyr message queues
+  <https://docs.zephyrproject.org/latest/kernel/services/data_passing/message_queues.html>`__
+  provide bounded message passing.
+
 Verification
 ^^^^^^^^^^^^
 
@@ -999,6 +1377,21 @@ interface used by
 IFL, the IFL UART module shall give
 ``ifl_rx_next_buf`` to the UART driver.
 
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/ifl/ifl_uart.c`` - owns asynchronous UART buffers, events and
+  transmission.
+* ``fw/shared/error_handling/error_handling.c`` - latches and reports errors.
+
+**External dependencies**
+
+* `Zephyr asynchronous UART
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/uart.html>`__
+  provides receive and transmit APIs and terminal events.
+
 Verification
 ^^^^^^^^^^^^
 
@@ -1023,6 +1416,20 @@ When a ``UART_RX_BUF_RELEASED`` event happens in the context of the UART
 interface used by
 IFL, the IFL UART module shall set
 ``ifl_rx_next_buf`` to the released buffer.
+
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/ifl/ifl_uart.c`` - owns asynchronous UART buffers, events and
+  transmission.
+
+**External dependencies**
+
+* `Zephyr asynchronous UART
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/uart.html>`__
+  provides receive and transmit APIs and terminal events.
 
 Verification
 ^^^^^^^^^^^^
@@ -1052,6 +1459,21 @@ processing any later receive event:
 #. put a message in the Error Handling Queue containing the
    ``ERR_IFL_RX_UART_ERROR`` error without waiting
 #. increment ``ifl_rx_loss_count``
+
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/ifl/ifl_uart.c`` - owns asynchronous UART buffers, events and
+  transmission.
+* ``fw/shared/error_handling/error_handling.c`` - latches and reports errors.
+
+**External dependencies**
+
+* `Zephyr asynchronous UART
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/uart.html>`__
+  provides receive and transmit APIs and terminal events.
 
 Verification
 ^^^^^^^^^^^^
@@ -1090,6 +1512,24 @@ processing any later receive event:
 
    #. report ``ERR_IFL_RX_UART_ENABLE_FAILED`` to the Error Handling module
       without waiting
+
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/ifl/ifl_uart.c`` - owns asynchronous UART buffers, events and
+  transmission.
+* ``fw/shared/error_handling/error_handling.c`` - latches and reports errors.
+
+**External dependencies**
+
+* `Zephyr asynchronous UART
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/uart.html>`__
+  provides receive and transmit APIs and terminal events.
+* `Zephyr semaphores
+  <https://docs.zephyrproject.org/latest/kernel/services/synchronization/semaphores.html>`__
+  provide worker signaling and timed waits.
 
 Verification
 ^^^^^^^^^^^^
@@ -1217,6 +1657,25 @@ The IFL Frame Parser Thread shall:
    ``ifl_rx_encoded_len``
 #. go to **Byte Loop**
 
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/ifl/thread_ifl_parser.c`` - queues decoded frames from received
+  chunks.
+* ``fw/shared/ifl/ifl_parser.c`` - assembles, bounds and decodes incremental
+  frames.
+* ``fw/shared/ifl/ifl.c`` - owns IFL request admission, request records and
+  frame encoding.
+* ``fw/shared/error_handling/error_handling.c`` - latches and reports errors.
+
+**External dependencies**
+
+* `Zephyr message queues
+  <https://docs.zephyrproject.org/latest/kernel/services/data_passing/message_queues.html>`__
+  provide bounded message passing.
+
 Verification
 ^^^^^^^^^^^^
 
@@ -1319,6 +1778,26 @@ When a frame transmission is requested, the IFL UART module shall:
 #. unlock ``ifl_uart_tx_mutex``
 #. return success
 
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/ifl/ifl_uart.c`` - owns asynchronous UART buffers, events and
+  transmission.
+* ``fw/shared/ifl/ifl.c`` - owns IFL request admission, request records and
+  frame encoding.
+* ``fw/shared/error_handling/error_handling.c`` - latches and reports errors.
+
+**External dependencies**
+
+* `Zephyr asynchronous UART
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/uart.html>`__
+  provides receive and transmit APIs and terminal events.
+* `Zephyr semaphores
+  <https://docs.zephyrproject.org/latest/kernel/services/synchronization/semaphores.html>`__
+  provide worker signaling and timed waits.
+
 Verification
 ^^^^^^^^^^^^
 
@@ -1340,6 +1819,23 @@ by IFL, if it refers to the active transmission, the IFL UART module shall
 record the event, synchronized with the active-transmission state, and give
 ``ifl_uart_tx_event_sem`` without waiting.
 
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/ifl/ifl_uart.c`` - owns asynchronous UART buffers, events and
+  transmission.
+
+**External dependencies**
+
+* `Zephyr asynchronous UART
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/uart.html>`__
+  provides receive and transmit APIs and terminal events.
+* `Zephyr semaphores
+  <https://docs.zephyrproject.org/latest/kernel/services/synchronization/semaphores.html>`__
+  provide worker signaling and timed waits.
+
 Verification
 ^^^^^^^^^^^^
 
@@ -1359,6 +1855,23 @@ When a ``UART_TX_ABORTED`` event happens in the context of the UART interface
 used by IFL, if it refers to the active transmission, the IFL UART module shall
 record the event, synchronized with the active-transmission state, and give
 ``ifl_uart_tx_event_sem`` without waiting.
+
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/ifl/ifl_uart.c`` - owns asynchronous UART buffers, events and
+  transmission.
+
+**External dependencies**
+
+* `Zephyr asynchronous UART
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/uart.html>`__
+  provides receive and transmit APIs and terminal events.
+* `Zephyr semaphores
+  <https://docs.zephyrproject.org/latest/kernel/services/synchronization/semaphores.html>`__
+  provide worker signaling and timed waits.
 
 Verification
 ^^^^^^^^^^^^
@@ -1386,6 +1899,27 @@ Requirement Statement
 When the Verification Command Handler is invoked, the verification
 infrastructure shall perform the requested operation and return its status and
 response data as specified in :ref:`verification_ifl_diagnostics`.
+
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/ifl/thread_ifl_command_rx.c`` - dispatches commands and sends
+  acknowledgments and responses.
+* ``fw/shared/verification/verification.c`` - implements verification operations
+  in verification images.
+* ``fw/shared/ifl/ifl_uart.c`` - owns asynchronous UART buffers, events and
+  transmission.
+
+**External dependencies**
+
+* `Zephyr message queues
+  <https://docs.zephyrproject.org/latest/kernel/services/data_passing/message_queues.html>`__
+  provide bounded message passing.
+* `Zephyr asynchronous UART
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/uart.html>`__
+  provides receive and transmit APIs and terminal events.
 
 Verification
 ^^^^^^^^^^^^

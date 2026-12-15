@@ -18,10 +18,13 @@ EASNFW
    chapters/easnfw_sensor_requirements
    chapters/easnfw_cloud_requirements
    chapters/nonfunctional_objectives
+   chapters/v5_v6_requirements_mapping
    chapters/data_dictionary
    chapters/objects
+   chapters/design
    chapters/verification
    chapters/test_cases
+   chapters/limitations
    chapters/open_items
    chapters/source_doc
 

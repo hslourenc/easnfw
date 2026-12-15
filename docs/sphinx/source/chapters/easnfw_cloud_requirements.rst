@@ -9,6 +9,11 @@ initialization and the Inter-Firmware Link) are specified in
 Variables, constants and structures are described in :doc:`data_dictionary`,
 and objects such as threads, queues and semaphores in :doc:`objects`.
 
+The external API links below describe upstream facilities. Zephyr and MCUboot
+links are not pinned to the SDK version; the project targets nRF Connect SDK
+3.4.2 (see ``README.md``). They do not establish behavior on a particular
+board or prove that a requirement has been verified.
+
 Connectivity
 ============
 
@@ -39,6 +44,27 @@ Connectivity module shall:
 #. return the current registration state and latest modem setup error
 #. if UTC is available, return it and mark it valid; otherwise return zero and
    mark UTC invalid
+
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/ifl/thread_ifl_command_rx.c`` - dispatches commands and sends
+  acknowledgments and responses.
+* ``fw/shared/ifl/ifl.c`` - owns IFL request admission, request records and
+  frame encoding.
+* ``fw/easnfw-cloud/app/src/connectivity.c`` - maintains LTE registration and
+  UTC status.
+
+**External dependencies**
+
+* `nRF Connect SDK 3.4.2 LTE link control
+  <https://github.com/nrfconnect/sdk-nrf/blob/v3.4.2/doc/nrf/libraries/modem/lte_lc.rst>`__
+  provides LTE registration state and connection setup.
+* `nRF Connect SDK 3.4.2 date-time API
+  <https://github.com/nrfconnect/sdk-nrf/blob/v3.4.2/include/date_time.h>`__
+  provides UTC validity and time.
 
 Verification
 ^^^^^^^^^^^^
@@ -81,6 +107,29 @@ When the IFL Command RX Thread receives a simulated delivery request, it shall:
 #. acknowledge completion only when the expected length and CRC32 match
 #. reject invalid or conflicting requests
 
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/ifl/thread_ifl_command_rx.c`` - dispatches commands and sends
+  acknowledgments and responses.
+* ``fw/easnfw-cloud/app/src/mock_delivery_service.c`` - serializes and gates
+  simulated delivery requests.
+* ``fw/easnfw-cloud/app/src/mock_delivery.c`` - implements simulated transfer
+  identity, offsets and completion checks.
+* ``fw/easnfw-cloud/app/src/connectivity.c`` - maintains LTE registration and
+  UTC status.
+
+**External dependencies**
+
+* `nRF Connect SDK 3.4.2 LTE link control
+  <https://github.com/nrfconnect/sdk-nrf/blob/v3.4.2/doc/nrf/libraries/modem/lte_lc.rst>`__
+  provides LTE registration state and connection setup.
+* `Zephyr message queues
+  <https://docs.zephyrproject.org/latest/kernel/services/data_passing/message_queues.html>`__
+  provide bounded message passing.
+
 Verification
 ^^^^^^^^^^^^
 
@@ -115,6 +164,35 @@ After modem initialization succeeds, the Connectivity Thread shall:
 #. while registered, retry delivery at that interval until it is
    acknowledged
 #. log queueing and delivery failures, and log completion
+
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/easnfw-cloud/app/src/connectivity.c`` - maintains LTE registration and
+  UTC status.
+* ``fw/easnfw-cloud/app/src/power_on.c`` - queues and retries the power-on
+  payload.
+* ``fw/shared/initialization/power_on_payload.c`` - encodes the power-on
+  payload.
+* ``fw/easnfw-cloud/app/src/mock_payload.c`` - simulates payload delivery in
+  verification images.
+* ``fw/easnfw-cloud/app/src/mock_delivery_service.c`` - serializes and gates
+  simulated delivery requests.
+* ``fw/easnfw-cloud/app/src/mock_delivery.c`` - implements simulated transfer
+  identity, offsets and completion checks.
+* ``fw/easnfw-cloud/app/src/backend_unavailable.c`` - returns unavailable for
+  normal-image delivery and update discovery.
+
+**External dependencies**
+
+* `nRF Connect SDK 3.4.2 LTE link control
+  <https://github.com/nrfconnect/sdk-nrf/blob/v3.4.2/doc/nrf/libraries/modem/lte_lc.rst>`__
+  provides LTE registration state and connection setup.
+* `Zephyr random API
+  <https://docs.zephyrproject.org/latest/services/crypto/random/index.html>`__
+  provides the cryptographically secure random bytes requested by the project.
 
 Verification
 ^^^^^^^^^^^^
@@ -161,6 +239,57 @@ When the Debug Payload Thread receives a fatal-event message, it shall:
 #. retry the aggregated delivery at the configured connectivity retry
    interval until acknowledged
 #. log delivery failures and completion
+
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/ifl/thread_ifl_command_rx.c`` - dispatches commands and sends
+  acknowledgments and responses.
+* ``fw/shared/error_handling/diagnostic_message.c`` - encodes and decodes fatal
+  publication messages.
+* ``fw/shared/error_handling/thread_error_handling.c`` - consumes fatal signals
+  and queued errors.
+* ``fw/shared/error_handling/error_policy.c`` - selects fatal actions and
+  initiates reset or snapshot handling.
+* ``fw/shared/error_handling/diagnostic_store.c`` - encodes and persists
+  diagnostic snapshots and context.
+* ``fw/shared/nvs/nvs_store.c`` - wraps the NVS entry operations.
+* ``fw/easnfw-cloud/app/src/debug_payload.c`` - queues, deduplicates, aggregates
+  and retries fatal-event messages.
+* ``fw/shared/error_handling/diagnostic_query.c`` - queries and decodes the peer
+  diagnostic context over IFL.
+* ``fw/easnfw-sensor/app/src/diagnostic_context.c`` - collects EASNFW-SENSOR
+  diagnostic state.
+* ``fw/easnfw-cloud/app/src/diagnostic_context.c`` - collects EASNFW-CLOUD
+  diagnostic state.
+* ``fw/easnfw-cloud/app/src/mock_payload.c`` - simulates payload delivery in
+  verification images.
+* ``fw/easnfw-cloud/app/src/mock_delivery_service.c`` - serializes and gates
+  simulated delivery requests.
+* ``fw/easnfw-cloud/app/src/mock_delivery.c`` - implements simulated transfer
+  identity, offsets and completion checks.
+* ``fw/easnfw-cloud/app/src/backend_unavailable.c`` - returns unavailable for
+  normal-image delivery and update discovery.
+
+**External dependencies**
+
+* `Zephyr message queues
+  <https://docs.zephyrproject.org/latest/kernel/services/data_passing/message_queues.html>`__
+  provide bounded message passing.
+* `Zephyr threads
+  <https://docs.zephyrproject.org/latest/kernel/services/threads/index.html>`__
+  provide worker scheduling and thread lifecycle.
+* `Zephyr NVS
+  <https://docs.zephyrproject.org/latest/services/storage/nvs/nvs.html>`__
+  stores the project's flash-backed entries.
+* `Zephyr random API
+  <https://docs.zephyrproject.org/latest/services/crypto/random/index.html>`__
+  provides the cryptographically secure random bytes requested by the project.
+* `Zephyr asynchronous UART
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/uart.html>`__
+  provides receive and transmit APIs and terminal events.
 
 Verification
 ^^^^^^^^^^^^
@@ -213,6 +342,57 @@ After an EASNFW-CLOUD restart, if an update attempt is unresolved, the Update
 Service Thread shall reconcile the receiver boot, session, trial record and
 versions before recording the outcome or starting another transfer.
 
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/easnfw-cloud/app/src/update_service.c`` - coordinates discovery, pause,
+  activation and reconciliation; activation is configuration-gated.
+* ``fw/easnfw-cloud/app/src/update_transfer.c`` - streams the candidate and
+  coordinates receiver operations.
+* ``fw/easnfw-cloud/app/src/update_attempt.c`` - persists and reconciles attempt
+  identity and state.
+* ``fw/easnfw-cloud/app/src/update_peer.c`` - exchanges receiver and pause
+  commands with EASNFW-SENSOR.
+* ``fw/easnfw-cloud/app/src/mock_update_service.c`` - gates access to the
+  simulated update source.
+* ``fw/easnfw-cloud/app/src/mock_update.c`` - stores and serves simulated
+  candidate data.
+* ``fw/easnfw-cloud/app/src/backend_unavailable.c`` - returns unavailable for
+  normal-image delivery and update discovery.
+* ``fw/easnfw-cloud/app/src/connectivity.c`` - maintains LTE registration and
+  UTC status.
+* ``fw/shared/fw_upgrade/receiver_protocol.c`` - decodes receiver operations and
+  encodes responses.
+* ``fw/shared/fw_upgrade/receiver.c`` - manages target reception and activation.
+* ``fw/shared/fw_upgrade/thread_receiver.c`` - defines the receiver worker
+  thread.
+* ``fw/shared/fw_upgrade/fw_upgrade.c`` - guards and writes the secondary image
+  slot.
+* ``fw/shared/fw_upgrade/trial.c`` - records and reports trial outcomes.
+* ``fw/easnfw-sensor/app/src/update_quiesce.c`` - leases the sensor pause and
+  scans product records.
+* ``fw/easnfw-sensor/app/src/acquisition.c`` - coordinates sampling, block
+  writes, commit and stop handling.
+* ``fw/easnfw-sensor/app/src/record_store.c`` - writes, validates, scans and
+  removes record files.
+* ``fw/shared/nvs/nvs_store.c`` - wraps the NVS entry operations.
+
+**External dependencies**
+
+* `Zephyr NVS
+  <https://docs.zephyrproject.org/latest/services/storage/nvs/nvs.html>`__
+  stores the project's flash-backed entries.
+* `Zephyr MCUboot image control API
+  <https://docs.zephyrproject.org/latest/doxygen/html/group__mcuboot__api.html>`__
+  provides image state and upgrade/confirmation operations.
+* `MCUboot design <https://docs.mcuboot.com/design.html>`__ describes boot image
+  validation, swap and revert behavior.
+* `nRF Connect SDK 3.4.2 LTE link control
+  <https://github.com/nrfconnect/sdk-nrf/blob/v3.4.2/doc/nrf/libraries/modem/lte_lc.rst>`__
+  provides LTE registration state and connection setup.
+
 Verification
 ^^^^^^^^^^^^
 
@@ -246,6 +426,38 @@ the reset policy or saving the diagnostic snapshot:
    acquisition
 #. if IFL is unavailable or the request fails, log the failure
 
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/error_handling/error_handling.c`` - latches and reports errors.
+* ``fw/shared/error_handling/thread_error_handling.c`` - consumes fatal signals
+  and queued errors.
+* ``fw/shared/error_handling/error_policy.c`` - selects fatal actions and
+  initiates reset or snapshot handling.
+* ``fw/easnfw-cloud/app/src/main.c`` - starts EASNFW-CLOUD services and supplies
+  the fatal peer-stop hook.
+* ``fw/shared/ifl/ifl.c`` - owns IFL request admission, request records and
+  frame encoding.
+* ``fw/shared/ifl/thread_ifl_command_tx.c`` - executes queued commands and
+  matches acknowledgments and responses.
+* ``fw/easnfw-sensor/app/src/main.c`` - runs local startup and supplies the
+  acquisition-stop hooks.
+* ``fw/easnfw-sensor/app/src/acquisition.c`` - coordinates sampling, block
+  writes, commit and stop handling.
+* ``fw/shared/ifl/thread_ifl_command_rx.c`` - dispatches commands and sends
+  acknowledgments and responses.
+
+**External dependencies**
+
+* `Zephyr message queues
+  <https://docs.zephyrproject.org/latest/kernel/services/data_passing/message_queues.html>`__
+  provide bounded message passing.
+* `Zephyr asynchronous UART
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/uart.html>`__
+  provides receive and transmit APIs and terminal events.
+
 Verification
 ^^^^^^^^^^^^
 
@@ -271,6 +483,24 @@ Requirement Statement
 When a nonfatal error is received from the Error Handling Queue, the Error
 Handling Thread shall report it through the logging facility at error
 severity.
+
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/error_handling/thread_error_handling.c`` - consumes fatal signals
+  and queued errors.
+* ``fw/shared/error_handling/error_handling.c`` - latches and reports errors.
+
+**External dependencies**
+
+* `Zephyr message queues
+  <https://docs.zephyrproject.org/latest/kernel/services/data_passing/message_queues.html>`__
+  provide bounded message passing.
+* `Zephyr logging
+  <https://docs.zephyrproject.org/latest/services/logging/index.html>`__
+  provides the logging API and configured backend.
 
 Verification
 ^^^^^^^^^^^^

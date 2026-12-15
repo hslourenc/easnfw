@@ -107,6 +107,94 @@ modified externally while mounted. A close failure makes the interface
 unavailable until reset. A successful sync and CRC check cannot guarantee
 recovery from all power-loss or FAT corruption scenarios.
 
+.. _objects_cloud_payloads:
+
+Cloud Payloads: Implemented State and Target
+============================================
+
+The current firmware has no production application-cloud transport. The
+normal EASNFW-CLOUD and EASNFW-SENSOR images compile unavailable backend
+adapters that return ``-ENOTSUP``. Verification images replace selected
+adapters with in-memory protocol mocks. A mock acknowledgement means only
+that the mock accepted a transfer; it does not create a cloud copy, establish
+durable remote storage or verify a production cloud schema.
+
+The payload names below distinguish a local or simulated implementation from
+the intended cloud-facing data. The generic payload and ecoacoustic-record
+definitions in :ref:`section_data_types` are conceptual and do not imply that
+the production cloud path exists.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 18 42 40
+
+   * - Data
+     - Implemented representation and path
+     - Cloud-facing state
+   * - Power-on payload
+     - A version byte, component byte, firmware-version length byte, a
+       four-byte little-endian hardware reset-cause bitmask, then the
+       non-terminated firmware-version bytes. EASNFW-CLOUD queues it after
+       modem initialization and before LTE setup; EASNFW-SENSOR queues it
+       after observing initial LTE and UTC readiness. Both retain it in RAM
+       pending a simulated-delivery acknowledgement. See
+       :ref:`easnfw_cloud_req_005` and :ref:`easnfw_sensor_req_011`.
+     - Neither image sends it to a production cloud service. The verification
+       mock can acknowledge it but does not retain a copy; a reset loses the
+       pending state.
+   * - Ecoacoustic record
+     - EASNFW-SENSOR stores versioned local records containing acquisition
+       metadata, environmental measurements and PCM16 audio, followed by a
+       CRC-protected commit footer. Product records are under
+       ``/SD:/EASNFW``. Version 2 includes a stable 128-bit identity; version
+       1 remains readable. See :ref:`record_storage_objects` and
+       :ref:`easnfw_sensor_req_006`.
+     - The firmware does not serialize or send a production cloud-record
+       payload. A product record is not removed in normal builds because no
+       delivery acknowledgement is available. The simulated verification
+       protocol does not create remote storage. Durable cloud retention is
+       therefore an intended platform outcome, not behavior established by
+       this implementation. The actual IFL chunk flow is described in
+       :ref:`design_record_transfer`.
+   * - Fatal diagnostic and debug aggregate
+     - The reporting image first attempts to persist a local fatal snapshot.
+       EASNFW-SENSOR sends an encoded diagnostic message over IFL;
+       EASNFW-CLOUD queues it in RAM and combines it with peer diagnostic
+       context or an explicit peer-query error. The aggregate contains a
+       format version, peer-context availability and error, the diagnostic
+       message and encoded peer context. Queue capacity and recent-identity
+       tracking are volatile. See :ref:`easnfw_common_req_021`,
+       :ref:`easnfw_sensor_req_013` and :ref:`easnfw_cloud_req_006`.
+     - The normal backend is unavailable, so cloud debug delivery remains
+       pending and retries; a reset loses queued messages and recent
+       duplicate-detection state. Verification acknowledgements do not
+       establish that a remote diagnostic was stored.
+   * - Connectivity status and UTC
+     - EASNFW-CLOUD returns an IFL status response containing LTE registration
+       state, the latest modem setup error, UTC validity and UTC milliseconds
+       when available. It is queried by EASNFW-SENSOR, not uploaded as a
+       cloud payload. See :ref:`easnfw_cloud_req_002`.
+     - LTE-M registration and the date-time service are implemented. An
+       authenticated application-cloud service or application data upload
+       path is not. The configured NTP fallback is a time service, not the
+       cloud payload backend.
+   * - Firmware candidate
+     - When enabled, the coordinator obtains a manifest and bounded image
+       fragments through its source interface, then stages them in a local
+       or peer MCUboot slot. The verification source is simulated and
+       volatile; receiver status and transfer operations cross IFL for an
+       EASNFW-SENSOR target. See :ref:`easnfw_cloud_req_007`.
+     - This is a simulated update-source protocol, not production cloud
+       discovery or authorization. The normal source adapter is unavailable.
+       Candidate signing, MCUboot image validation and trial behavior are
+       separate from the source's claims; see
+       :ref:`experimental_automatic_update`.
+
+The IFL requests used for these operations, including firmware information,
+diagnostic context, simulated delivery and update receiver commands, are
+inter-firmware messages rather than cloud payloads. See
+:ref:`objects_ifl_command_handlers` and :ref:`ifl_wire_format`.
+
 Threads
 =======
 

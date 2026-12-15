@@ -9,6 +9,11 @@ initialization and the Inter-Firmware Link) are specified in
 Variables, constants and structures are described in :doc:`data_dictionary`,
 and objects such as threads, queues and semaphores in :doc:`objects`.
 
+The external API links below describe upstream facilities. Zephyr and MCUboot
+links are not pinned to the SDK version; the project targets nRF Connect SDK
+3.4.2 (see ``README.md``). They do not establish behavior on a particular
+board or prove that a requirement has been verified.
+
 Initialization
 ==============
 
@@ -38,6 +43,48 @@ When polling EASNFW-CLOUD, the Cloud Readiness Thread shall:
    not complete or UTC is unavailable
 #. otherwise record the initial readiness milestone and stop polling
 
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/easnfw-sensor/app/src/main.c`` - runs local startup and supplies the
+  acquisition-stop hooks.
+* ``fw/easnfw-sensor/app/src/cloud_readiness.c`` - polls readiness and starts
+  the subsequent workers.
+* ``fw/shared/ifl/ifl.c`` - owns IFL request admission, request records and
+  frame encoding.
+* ``fw/shared/ifl/thread_ifl_command_tx.c`` - executes queued commands and
+  matches acknowledgments and responses.
+* ``fw/shared/ifl/ifl_uart.c`` - owns asynchronous UART buffers, events and
+  transmission.
+* ``fw/shared/ifl/thread_ifl_parser.c`` - queues decoded frames from received
+  chunks.
+* ``fw/shared/ifl/ifl_parser.c`` - assembles, bounds and decodes incremental
+  frames.
+* ``fw/shared/ifl/thread_ifl_command_rx.c`` - dispatches commands and sends
+  acknowledgments and responses.
+* ``fw/easnfw-cloud/app/src/connectivity.c`` - maintains LTE registration and
+  UTC status.
+
+**External dependencies**
+
+* `Zephyr threads
+  <https://docs.zephyrproject.org/latest/kernel/services/threads/index.html>`__
+  provide worker scheduling and thread lifecycle.
+* `Zephyr message queues
+  <https://docs.zephyrproject.org/latest/kernel/services/data_passing/message_queues.html>`__
+  provide bounded message passing.
+* `Zephyr asynchronous UART
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/uart.html>`__
+  provides receive and transmit APIs and terminal events.
+* `nRF Connect SDK 3.4.2 LTE link control
+  <https://github.com/nrfconnect/sdk-nrf/blob/v3.4.2/doc/nrf/libraries/modem/lte_lc.rst>`__
+  provides LTE registration state and connection setup.
+* `nRF Connect SDK 3.4.2 date-time API
+  <https://github.com/nrfconnect/sdk-nrf/blob/v3.4.2/include/date_time.h>`__
+  provides UTC validity and time.
+
 Verification
 ^^^^^^^^^^^^
 
@@ -65,6 +112,23 @@ Requirement Statement
 After common initialization succeeds, the EASNFW-SENSOR main thread shall
 attempt to mount the SD filesystem without formatting it and report a mount
 failure to the Error Handling module.
+
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/easnfw-sensor/app/src/main.c`` - runs local startup and supplies the
+  acquisition-stop hooks.
+* ``fw/easnfw-sensor/app/src/mass_storage.c`` - mounts the configured filesystem
+  without formatting it.
+* ``fw/shared/error_handling/error_handling.c`` - latches and reports errors.
+
+**External dependencies**
+
+* `Zephyr file systems
+  <https://docs.zephyrproject.org/latest/services/storage/file_system/index.html>`__
+  provide the mount and file operations used by the project.
 
 Verification
 ^^^^^^^^^^^^
@@ -103,6 +167,23 @@ When records are scanned, the Record Storage module shall:
    and CRC
 #. retain the files
 #. stop and return an error if a filesystem operation fails
+
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/easnfw-sensor/app/src/record_store.c`` - writes, validates, scans and
+  removes record files.
+
+**External dependencies**
+
+* `Zephyr file systems
+  <https://docs.zephyrproject.org/latest/services/storage/file_system/index.html>`__
+  provide the mount and file operations used by the project.
+* `Zephyr random API
+  <https://docs.zephyrproject.org/latest/services/crypto/random/index.html>`__
+  provides the cryptographically secure random bytes requested by the project.
 
 Verification
 ^^^^^^^^^^^^
@@ -157,6 +238,52 @@ When acquisition is stopped, the Record Delivery Thread shall stop automatic
 product delivery; if a product transfer was started but not acknowledged, it
 shall attempt to cancel the transfer and retain the record.
 
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/easnfw-sensor/app/src/cloud_readiness.c`` - polls readiness and starts
+  the subsequent workers.
+* ``fw/easnfw-sensor/app/src/record_delivery.c`` - scans, validates, transfers
+  and conditionally removes records.
+* ``fw/easnfw-sensor/app/src/record_store.c`` - writes, validates, scans and
+  removes record files.
+* ``fw/easnfw-sensor/app/src/acquisition.c`` - coordinates sampling, block
+  writes, commit and stop handling.
+* ``fw/easnfw-sensor/app/src/mock_delivery_client.c`` - sends simulated delivery
+  commands over IFL in verification images.
+* ``fw/easnfw-sensor/app/src/backend_unavailable.c`` - returns unavailable for
+  normal-image delivery.
+* ``fw/shared/ifl/ifl.c`` - owns IFL request admission, request records and
+  frame encoding.
+* ``fw/shared/ifl/thread_ifl_command_tx.c`` - executes queued commands and
+  matches acknowledgments and responses.
+* ``fw/shared/ifl/ifl_uart.c`` - owns asynchronous UART buffers, events and
+  transmission.
+* ``fw/shared/ifl/thread_ifl_parser.c`` - queues decoded frames from received
+  chunks.
+* ``fw/shared/ifl/ifl_parser.c`` - assembles, bounds and decodes incremental
+  frames.
+* ``fw/shared/ifl/thread_ifl_command_rx.c`` - dispatches commands and sends
+  acknowledgments and responses.
+* ``fw/easnfw-cloud/app/src/mock_delivery_service.c`` - serializes and gates
+  simulated delivery requests.
+* ``fw/easnfw-cloud/app/src/mock_delivery.c`` - implements simulated transfer
+  identity, offsets and completion checks.
+
+**External dependencies**
+
+* `Zephyr file systems
+  <https://docs.zephyrproject.org/latest/services/storage/file_system/index.html>`__
+  provide the mount and file operations used by the project.
+* `Zephyr message queues
+  <https://docs.zephyrproject.org/latest/kernel/services/data_passing/message_queues.html>`__
+  provide bounded message passing.
+* `Zephyr asynchronous UART
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/uart.html>`__
+  provides receive and transmit APIs and terminal events.
+
 Verification
 ^^^^^^^^^^^^
 
@@ -184,6 +311,50 @@ Requirement Statement
 After observing EASNFW-CLOUD registration and UTC readiness, the EASNFW-SENSOR
 Cloud Readiness Thread shall queue the power-on payload and retry
 delivery at the configured polling interval until acknowledged.
+
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/easnfw-sensor/app/src/cloud_readiness.c`` - polls readiness and starts
+  the subsequent workers.
+* ``fw/easnfw-sensor/app/src/power_on.c`` - queues and polls the EASNFW-SENSOR
+  power-on payload.
+* ``fw/shared/initialization/power_on_payload.c`` - encodes the power-on
+  payload.
+* ``fw/easnfw-sensor/app/src/mock_delivery_client.c`` - sends simulated delivery
+  commands over IFL in verification images.
+* ``fw/easnfw-sensor/app/src/backend_unavailable.c`` - returns unavailable for
+  normal-image delivery.
+* ``fw/shared/ifl/ifl.c`` - owns IFL request admission, request records and
+  frame encoding.
+* ``fw/shared/ifl/thread_ifl_command_tx.c`` - executes queued commands and
+  matches acknowledgments and responses.
+* ``fw/shared/ifl/ifl_uart.c`` - owns asynchronous UART buffers, events and
+  transmission.
+* ``fw/shared/ifl/thread_ifl_parser.c`` - queues decoded frames from received
+  chunks.
+* ``fw/shared/ifl/ifl_parser.c`` - assembles, bounds and decodes incremental
+  frames.
+* ``fw/shared/ifl/thread_ifl_command_rx.c`` - dispatches commands and sends
+  acknowledgments and responses.
+* ``fw/easnfw-cloud/app/src/mock_delivery_service.c`` - serializes and gates
+  simulated delivery requests.
+* ``fw/easnfw-cloud/app/src/mock_delivery.c`` - implements simulated transfer
+  identity, offsets and completion checks.
+
+**External dependencies**
+
+* `Zephyr threads
+  <https://docs.zephyrproject.org/latest/kernel/services/threads/index.html>`__
+  provide worker scheduling and thread lifecycle.
+* `Zephyr random API
+  <https://docs.zephyrproject.org/latest/services/crypto/random/index.html>`__
+  provides the cryptographically secure random bytes requested by the project.
+* `Zephyr asynchronous UART
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/uart.html>`__
+  provides receive and transmit APIs and terminal events.
 
 Verification
 ^^^^^^^^^^^^
@@ -229,6 +400,58 @@ When the Periodic Acquisition Thread runs, it shall:
    stopped
 #. stop acquiring if acquisition has been stopped
 
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/easnfw-sensor/app/src/cloud_readiness.c`` - polls readiness and starts
+  the subsequent workers.
+* ``fw/easnfw-sensor/app/src/periodic_acquisition.c`` - queries UTC, schedules
+  tracks and classifies capture failures.
+* ``fw/shared/ifl/ifl.c`` - owns IFL request admission, request records and
+  frame encoding.
+* ``fw/shared/ifl/thread_ifl_command_tx.c`` - executes queued commands and
+  matches acknowledgments and responses.
+* ``fw/shared/ifl/ifl_uart.c`` - owns asynchronous UART buffers, events and
+  transmission.
+* ``fw/shared/ifl/thread_ifl_parser.c`` - queues decoded frames from received
+  chunks.
+* ``fw/shared/ifl/ifl_parser.c`` - assembles, bounds and decodes incremental
+  frames.
+* ``fw/shared/ifl/thread_ifl_command_rx.c`` - dispatches commands and sends
+  acknowledgments and responses.
+* ``fw/easnfw-cloud/app/src/connectivity.c`` - maintains LTE registration and
+  UTC status.
+* ``fw/easnfw-sensor/app/src/acquisition.c`` - coordinates sampling, block
+  writes, commit and stop handling.
+* ``fw/easnfw-sensor/app/src/sensors.c`` - implements environmental sampling and
+  microphone capture.
+* ``fw/easnfw-sensor/app/src/record_store.c`` - writes, validates, scans and
+  removes record files.
+* ``fw/shared/error_handling/error_handling.c`` - latches and reports errors.
+
+**External dependencies**
+
+* `Zephyr threads
+  <https://docs.zephyrproject.org/latest/kernel/services/threads/index.html>`__
+  provide worker scheduling and thread lifecycle.
+* `Zephyr asynchronous UART
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/uart.html>`__
+  provides receive and transmit APIs and terminal events.
+* `nRF Connect SDK 3.4.2 date-time API
+  <https://github.com/nrfconnect/sdk-nrf/blob/v3.4.2/include/date_time.h>`__
+  provides UTC validity and time.
+* `Zephyr sensor API
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/sensor/index.html>`__
+  provides environmental sensor fetch and channel reads.
+* `Zephyr I2S API
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/audio/i2s.html>`__
+  provides microphone stream configuration and reads.
+* `Zephyr file systems
+  <https://docs.zephyrproject.org/latest/services/storage/file_system/index.html>`__
+  provide the mount and file operations used by the project.
+
 Verification
 ^^^^^^^^^^^^
 
@@ -259,6 +482,39 @@ After attempting to persist a fatal snapshot, the Error Handling Thread shall:
    and event identity to EASNFW-CLOUD
 #. report an unavailable IFL or unsuccessful request as a publication failure
 
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/error_handling/thread_error_handling.c`` - consumes fatal signals
+  and queued errors.
+* ``fw/shared/error_handling/error_policy.c`` - selects fatal actions and
+  initiates reset or snapshot handling.
+* ``fw/shared/error_handling/diagnostic_store.c`` - encodes and persists
+  diagnostic snapshots and context.
+* ``fw/shared/nvs/nvs_store.c`` - wraps the NVS entry operations.
+* ``fw/easnfw-sensor/app/src/diagnostic_publish.c`` - encodes and sends the
+  EASNFW-SENSOR fatal publication.
+* ``fw/shared/error_handling/diagnostic_message.c`` - encodes and decodes fatal
+  publication messages.
+* ``fw/shared/ifl/ifl.c`` - owns IFL request admission, request records and
+  frame encoding.
+* ``fw/shared/ifl/thread_ifl_command_tx.c`` - executes queued commands and
+  matches acknowledgments and responses.
+
+**External dependencies**
+
+* `Zephyr NVS
+  <https://docs.zephyrproject.org/latest/services/storage/nvs/nvs.html>`__
+  stores the project's flash-backed entries.
+* `Zephyr random API
+  <https://docs.zephyrproject.org/latest/services/crypto/random/index.html>`__
+  provides the cryptographically secure random bytes requested by the project.
+* `Zephyr asynchronous UART
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/uart.html>`__
+  provides receive and transmit APIs and terminal events.
+
 Verification
 ^^^^^^^^^^^^
 
@@ -287,6 +543,26 @@ After mass storage initialization succeeds, the EASNFW-SENSOR main thread
 shall initialize the environmental sensor and configure the microphone I2S
 receiver. If either operation fails, the main thread shall report
 ``ERR_SENSORS_INIT_FAILED`` to the Error Handling module.
+
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/easnfw-sensor/app/src/main.c`` - runs local startup and supplies the
+  acquisition-stop hooks.
+* ``fw/easnfw-sensor/app/src/sensors.c`` - implements environmental sampling and
+  microphone capture.
+* ``fw/shared/error_handling/error_handling.c`` - latches and reports errors.
+
+**External dependencies**
+
+* `Zephyr sensor API
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/sensor/index.html>`__
+  provides environmental sensor fetch and channel reads.
+* `Zephyr I2S API
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/audio/i2s.html>`__
+  provides microphone stream configuration and reads.
 
 Verification
 ^^^^^^^^^^^^
@@ -320,6 +596,20 @@ When an environmental sample is requested, the Sensors module shall:
    updating the destination sample
 #. otherwise return the converted sample
 
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/easnfw-sensor/app/src/sensors.c`` - implements environmental sampling and
+  microphone capture.
+
+**External dependencies**
+
+* `Zephyr sensor API
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/sensor/index.html>`__
+  provides environmental sensor fetch and channel reads.
+
 Verification
 ^^^^^^^^^^^^
 
@@ -348,6 +638,20 @@ When microphone capture is requested, the Sensors module shall:
 #. for each block read, return a PCM16 sample for each received I2S word
 #. if starting, reading or stopping fails, return an error
 #. if stopping fails, reject further capture requests until reset
+
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/easnfw-sensor/app/src/sensors.c`` - implements environmental sampling and
+  microphone capture.
+
+**External dependencies**
+
+* `Zephyr I2S API
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/audio/i2s.html>`__
+  provides microphone stream configuration and reads.
 
 Verification
 ^^^^^^^^^^^^
@@ -383,6 +687,33 @@ When a record capture is requested, the Acquisition module shall:
 #. otherwise stop microphone capture if started, retain the file and return
    an error
 
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/easnfw-sensor/app/src/acquisition.c`` - coordinates sampling, block
+  writes, commit and stop handling.
+* ``fw/easnfw-sensor/app/src/sensors.c`` - implements environmental sampling and
+  microphone capture.
+* ``fw/easnfw-sensor/app/src/record_store.c`` - writes, validates, scans and
+  removes record files.
+
+**External dependencies**
+
+* `Zephyr sensor API
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/sensor/index.html>`__
+  provides environmental sensor fetch and channel reads.
+* `Zephyr I2S API
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/audio/i2s.html>`__
+  provides microphone stream configuration and reads.
+* `Zephyr file systems
+  <https://docs.zephyrproject.org/latest/services/storage/file_system/index.html>`__
+  provide the mount and file operations used by the project.
+* `Zephyr random API
+  <https://docs.zephyrproject.org/latest/services/crypto/random/index.html>`__
+  provides the cryptographically secure random bytes requested by the project.
+
 Verification
 ^^^^^^^^^^^^
 
@@ -409,6 +740,29 @@ When the IFL Command RX Thread receives ``IFL_CMD_STOP_ACQUISITION``, it shall:
 
 #. reject a request containing a payload
 #. otherwise latch an acquisition stop request and acknowledge the command
+
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/ifl/thread_ifl_command_rx.c`` - dispatches commands and sends
+  acknowledgments and responses.
+* ``fw/easnfw-sensor/app/src/main.c`` - runs local startup and supplies the
+  acquisition-stop hooks.
+* ``fw/easnfw-sensor/app/src/acquisition.c`` - coordinates sampling, block
+  writes, commit and stop handling.
+* ``fw/shared/ifl/ifl_uart.c`` - owns asynchronous UART buffers, events and
+  transmission.
+
+**External dependencies**
+
+* `Zephyr message queues
+  <https://docs.zephyrproject.org/latest/kernel/services/data_passing/message_queues.html>`__
+  provide bounded message passing.
+* `Zephyr asynchronous UART
+  <https://docs.zephyrproject.org/latest/hardware/peripherals/uart.html>`__
+  provides receive and transmit APIs and terminal events.
 
 Verification
 ^^^^^^^^^^^^
@@ -437,6 +791,24 @@ Requirement Statement
 When a nonfatal error is received from the Error Handling Queue, the Error
 Handling Thread shall report it through the logging facility at error
 severity.
+
+Implementation
+^^^^^^^^^^^^^^
+
+**Project-owned implementation**
+
+* ``fw/shared/error_handling/thread_error_handling.c`` - consumes fatal signals
+  and queued errors.
+* ``fw/shared/error_handling/error_handling.c`` - latches and reports errors.
+
+**External dependencies**
+
+* `Zephyr message queues
+  <https://docs.zephyrproject.org/latest/kernel/services/data_passing/message_queues.html>`__
+  provide bounded message passing.
+* `Zephyr logging
+  <https://docs.zephyrproject.org/latest/services/logging/index.html>`__
+  provides the logging API and configured backend.
 
 Verification
 ^^^^^^^^^^^^
