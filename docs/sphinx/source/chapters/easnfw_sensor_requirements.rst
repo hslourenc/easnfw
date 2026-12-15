@@ -125,7 +125,8 @@ remain readable and use a RAM-only transfer identifier. The simulated backend
 retains no cloud copy. The module is scheduled after initial EASNFW-CLOUD
 readiness. Version 1 records and invalid records are retained without automatic
 delivery. Verification images do not automatically deliver product records,
-so verification cases operate only on disposable records.
+so verification cases operate only on disposable records. Normal builds have
+no backend, so their delivery attempts fail and product records are retained.
 An external writer must not modify the mounted filesystem.
 
 Requirement Statement
@@ -161,6 +162,7 @@ Verification
 
 See :ref:`easnfw_sensor_req_010_test_cases`. Native tests exercise interruption,
 retry, backend restart, lost completion responses and record replacement.
+The board case uses a simulated backend and does not create a cloud copy.
 
 .. _easnfw_sensor_req_011:
 
@@ -172,21 +174,23 @@ Context
 
 The power-on payload contains the firmware component, firmware version and
 hardware reset cause in the format described by :ref:`easnfw_cloud_req_005`.
-It is retained in RAM until the simulated backend acknowledges it or the
-firmware resets. The backend creates no cloud copy.
+It is retained in RAM until delivery is acknowledged or the firmware resets.
+Verification builds use a simulated backend that creates no cloud copy.
+Normal builds have no backend and delivery remains pending.
 
 Requirement Statement
 ^^^^^^^^^^^^^^^^^^^^^
 
 After observing EASNFW-CLOUD registration and UTC readiness, the EASNFW-SENSOR
-Cloud Readiness Thread shall queue the power-on payload and retry simulated
+Cloud Readiness Thread shall queue the power-on payload and retry
 delivery at the configured polling interval until acknowledged.
 
 Verification
 ^^^^^^^^^^^^
 
 See :ref:`easnfw_sensor_req_011_test_cases`. Native tests exercise offline
-delivery and a lost acknowledgment.
+delivery and a lost acknowledgment. The board case uses a simulated backend
+and does not create a cloud copy.
 
 .. _easnfw_sensor_req_012:
 
@@ -230,7 +234,8 @@ Verification
 
 See :ref:`easnfw_sensor_req_012_test_cases`. Native tests exercise missing
 UTC, disconnected operation with valid UTC, retry intervals and acquisition
-stop.
+stop. The board case invokes one capture and does not exercise repeated
+thread scheduling.
 
 .. _easnfw_sensor_req_013:
 
@@ -348,7 +353,8 @@ Verification
 ^^^^^^^^^^^^
 
 See :ref:`easnfw_sensor_req_005_test_cases`. Native tests exercise conversion,
-warmup and error paths.
+warmup and error paths. The board case does not establish signal quality or
+validate the sample rate.
 
 .. _easnfw_sensor_req_007:
 
@@ -381,7 +387,8 @@ Verification
 ^^^^^^^^^^^^
 
 See :ref:`easnfw_sensor_req_007_test_cases`. Native tests exercise exact PCM16
-contents, partial final blocks, read failure and a stop during capture.
+contents, partial final blocks, read failure and a stop during capture. The
+board cases validate disposable records and sample counts, not audio quality.
 
 .. _easnfw_sensor_req_009:
 
@@ -434,7 +441,9 @@ severity.
 Verification
 ^^^^^^^^^^^^
 
-.. TODO
+See :ref:`easnfw_sensor_req_001_test_cases`. The native test exercises the
+shared Error Handling Thread and logging backend with one nonfatal error; it
+does not inspect a hardware logging transport.
 
 ..
    .. _sensor_req_img_confirm:

@@ -430,8 +430,7 @@ Context
 The secondary slot can contain a pending candidate or an image needed for
 rollback. MCUboot reports an unconfirmed image if its confirmation state
 cannot be read. The module distinguishes verification and automatic-update
-clients; automatic updates are not yet implemented. Each client serializes
-its own sessions.
+clients. Each client serializes its own sessions.
 
 Requirement Statement
 ^^^^^^^^^^^^^^^^^^^^^
@@ -454,10 +453,11 @@ cancellation shall fail while the slot is needed for a pending swap or rollback.
 Verification
 ^^^^^^^^^^^^
 
-The native firmware-upgrade test exercises these rejection paths and checks
-that existing secondary-slot contents remain unchanged, including across
-conflicting upload clients and cancellation. A hardware check
-also verified that an unconfirmed EASNFW-SENSOR image rejects a slot write. The
+See :ref:`easnfw_common_req_023_test_cases` for native checks of these rejection
+paths and preservation of the secondary slot across conflicting clients and
+cancellation. The native case does not exercise simultaneous calls from
+multiple threads. A hardware check also verified that an unconfirmed
+EASNFW-SENSOR image rejects a slot write. The
 :ref:`easnfw_common_req_001_test_cases` exercise normal image uploads and
 test-upgrade requests on hardware.
 

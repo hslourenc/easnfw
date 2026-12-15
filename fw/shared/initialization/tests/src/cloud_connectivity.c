@@ -3,6 +3,7 @@
 #include "initialization/initialization.h"
 #include "initialization/power_on_payload.h"
 #include "mock_delivery_service.h"
+#include "nvs/nvs_store.h"
 #include "power_on.h"
 #include "verification/verification.h"
 
@@ -32,12 +33,12 @@ static size_t observed_length;
 extern atomic_t test_confirmation_calls;
 extern struct k_sem test_confirmation_attempted;
 
-int __real_cloud_mock_delivery_request(const uint8_t *request, size_t length, uint8_t *response);
+int __real_cloud_backend_delivery_request(const uint8_t *request, size_t length, uint8_t *response);
 
-int __wrap_cloud_mock_delivery_request(const uint8_t *request, size_t length, uint8_t *response)
+int __wrap_cloud_backend_delivery_request(const uint8_t *request, size_t length, uint8_t *response)
 {
 	const size_t header = 1U + MOCK_DELIVERY_ID_SIZE + 4U;
-	int err = __real_cloud_mock_delivery_request(request, length, response);
+	int err = __real_cloud_backend_delivery_request(request, length, response);
 
 	if (observe_power_on && err == 0 && request[0] == MOCK_DELIVERY_APPEND) {
 		zassert_true(length >= header && length - header <= sizeof(observed_payload));
@@ -170,6 +171,7 @@ ZTEST(cloud_connectivity, test_setup_retry_registration_and_utc)
 	size_t response_len;
 	uint32_t reset_cause;
 
+	zassert_ok(nvs_store_init());
 	zassert_equal(cloud_connectivity_get(NULL), -EINVAL);
 	zassert_ok(cloud_connectivity_get(&status));
 	zassert_equal(status.state, CLOUD_CONNECTIVITY_NOT_STARTED);

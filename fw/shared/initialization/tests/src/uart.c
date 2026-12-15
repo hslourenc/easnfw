@@ -2,13 +2,16 @@
 #include "error_handling/diagnostic_store.h"
 #include "ifl/ifl_uart.h"
 #include "ifl/mock_delivery_protocol.h"
+#include "ifl/update_quiesce_protocol.h"
 #include "objects/msgqueues.h"
 #include "verification/verification.h"
+#include "fw_upgrade/receiver_protocol.h"
 #include "uart_mock.h"
 
 #include <errno.h>
 #include <string.h>
 #include <zephyr/drivers/uart.h>
+#include <zephyr/sys/byteorder.h>
 #include <zephyr/ztest.h>
 
 extern struct k_sem error_reported;
@@ -160,6 +163,34 @@ static int mock_tx(const struct device *dev, const uint8_t *buffer, size_t len,
 					generated_reply.payload[0] = command.payload[0];
 					if (mock.reply_mode == REPLY_BAD_MOCK_RESPONSE) {
 						generated_reply.payload[5] = 2;
+					}
+				} else if (command.command == IFL_CMD_FW_RECEIVER) {
+					response_len = FW_RECEIVER_RESPONSE_SIZE;
+					memset(generated_reply.payload, 0, response_len);
+					generated_reply.payload[0] = command.payload[0];
+					if (command.payload[0] != FW_RECEIVER_TRIAL_STATUS) {
+						generated_reply.payload[1] = 1;
+					}
+					if (mock.reply_mode == REPLY_BAD_MOCK_RESPONSE) {
+						response_len--;
+					} else if (mock.reply_mode == REPLY_RECEIVER_OPERATION_ERROR) {
+						sys_put_le32((uint32_t)-EBUSY,
+							     generated_reply.payload +
+							     (command.payload[0] ==
+							      FW_RECEIVER_TRIAL_STATUS ? 34U :
+							      1U + 2U * FW_RECEIVER_ID_SIZE + 9U));
+					}
+				} else if (command.command == IFL_CMD_UPDATE_QUIESCE) {
+					response_len = IFL_UPDATE_QUIESCE_RESPONSE_SIZE;
+					memset(generated_reply.payload, 0, response_len);
+					generated_reply.payload[0] = command.payload[0];
+					if (mock.reply_mode == REPLY_BAD_MOCK_RESPONSE) {
+						response_len--;
+					} else if (mock.reply_mode == REPLY_RECEIVER_OPERATION_ERROR) {
+						sys_put_le32((uint32_t)-EBUSY,
+							     generated_reply.payload + 1U);
+					} else if (command.payload[0] != IFL_UPDATE_QUIESCE_RELEASE) {
+						generated_reply.payload[5] = IFL_UPDATE_QUIESCE_QUIESCENT;
 					}
 				} else if (command.command == IFL_CMD_DIAGNOSTIC_CONTEXT) {
 					struct diagnostic_context context = {0};

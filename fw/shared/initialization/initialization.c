@@ -4,6 +4,15 @@
 #include "fw_upgrade/fw_upgrade.h"
 #include "nvs/nvs_store.h"
 
+#ifdef CONFIG_EASNFW_TRIAL_WATCHDOG_APPLICATION
+#include "trial_watchdog/application.h"
+#endif
+
+#if defined(CONFIG_EASNFW_AUTOMATIC_UPDATE_RECEIVER) || \
+	defined(CONFIG_EASNFW_AUTOMATIC_UPDATE_COORDINATOR)
+#include "fw_upgrade/trial.h"
+#endif
+
 #include <app_version.h>
 #include <errno.h>
 #include <string.h>
@@ -56,6 +65,21 @@ int init_run(enum init_component component)
 		report_init_error(ERR_NVS_INIT_FAILED);
 	}
 
+#if defined(CONFIG_EASNFW_AUTOMATIC_UPDATE_RECEIVER) || \
+	defined(CONFIG_EASNFW_AUTOMATIC_UPDATE_COORDINATOR)
+	if (nvs_err == 0) {
+		struct fw_image_version running;
+
+		err = fw_upgrade_image_version(false, &running);
+		if (err == 0) {
+			err = fw_trial_observe(&running, fw_upgrade_is_confirmed());
+		}
+		if (err != 0) {
+			LOG_ERR("Failed to observe update trial: %d", err);
+		}
+	}
+#endif
+
 #if DT_NODE_HAS_STATUS(DT_ALIAS(ifl_uart), okay)
 	ifl_device = DEVICE_DT_GET(DT_ALIAS(ifl_uart));
 #endif
@@ -77,6 +101,10 @@ int init_confirm_image(void)
 {
 	enum easnfw_error fatal;
 	int err = error_handling_fatal_get(&fatal);
+#if defined(CONFIG_EASNFW_AUTOMATIC_UPDATE_RECEIVER) || \
+	defined(CONFIG_EASNFW_AUTOMATIC_UPDATE_COORDINATOR)
+	struct fw_image_version running;
+#endif
 
 	if (err == 0) {
 		LOG_ERR("Cannot confirm image after fatal error %d", (int)fatal);
@@ -86,10 +114,37 @@ int init_confirm_image(void)
 		LOG_ERR("Cannot check fatal error state: %d", err);
 		return err;
 	}
+#ifdef CONFIG_EASNFW_TRIAL_WATCHDOG_APPLICATION
+	err = trial_watchdog_check();
+	if (err != 0) {
+		LOG_ERR("Cannot confirm image with incompatible trial watchdog: %d", err);
+		return err;
+	}
+#endif
+#if defined(CONFIG_EASNFW_AUTOMATIC_UPDATE_RECEIVER) || \
+	defined(CONFIG_EASNFW_AUTOMATIC_UPDATE_COORDINATOR)
+	err = fw_upgrade_image_version(false, &running);
+	if (err == 0) {
+		err = fw_trial_observe(&running, false);
+	}
+	if (err != 0) {
+		LOG_ERR("Cannot validate update trial before confirmation: %d", err);
+		return err;
+	}
+#endif
 	err = fw_upgrade_confirm();
 	if (err != 0) {
 		LOG_ERR("Failed to confirm running image: %d", err);
 	}
+#if defined(CONFIG_EASNFW_AUTOMATIC_UPDATE_RECEIVER) || \
+	defined(CONFIG_EASNFW_AUTOMATIC_UPDATE_COORDINATOR)
+	if (err == 0) {
+		err = fw_trial_confirmed(&running);
+		if (err != 0) {
+			LOG_ERR("Failed to record update trial result: %d", err);
+		}
+	}
+#endif
 	return err;
 }
 

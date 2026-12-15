@@ -47,7 +47,7 @@ int diagnostic_context_query(struct diagnostic_context *context, struct ifl_tx_r
 	return -ETIMEDOUT;
 }
 
-int cloud_mock_delivery_request(const uint8_t *request, size_t length,
+int cloud_backend_delivery_request(const uint8_t *request, size_t length,
 				uint8_t response[MOCK_DELIVERY_RESPONSE_SIZE])
 {
 	const size_t header = 1U + MOCK_DELIVERY_ID_SIZE + 4U;

@@ -1,0 +1,22 @@
+if(SB_CONFIG_EASNFW_TRIAL_WATCHDOG)
+  if(SB_CONFIG_BOOT_SIGNATURE_TYPE_NONE)
+    message(FATAL_ERROR "The trial watchdog requires MCUboot signature verification")
+  endif()
+  get_filename_component(watchdog_module "${CMAKE_CURRENT_LIST_DIR}" ABSOLUTE)
+  foreach(image mcuboot ${DEFAULT_IMAGE})
+    list(APPEND ${image}_EXTRA_ZEPHYR_MODULES "${watchdog_module}")
+    list(REMOVE_DUPLICATES ${image}_EXTRA_ZEPHYR_MODULES)
+    set(${image}_EXTRA_ZEPHYR_MODULES "${${image}_EXTRA_ZEPHYR_MODULES}"
+        CACHE INTERNAL "Trial watchdog module" FORCE)
+    set_config_int(${image} CONFIG_EASNFW_TRIAL_WATCHDOG_TIMEOUT_MS
+                   ${SB_CONFIG_EASNFW_TRIAL_WATCHDOG_TIMEOUT_MS})
+  endforeach()
+  set_config_bool(mcuboot CONFIG_WATCHDOG y)
+  set_config_bool(mcuboot CONFIG_MULTITHREADING y)
+  set_config_bool(mcuboot CONFIG_BOOT_WATCHDOG_FEED y)
+  set_config_bool(mcuboot CONFIG_EASNFW_TRIAL_WATCHDOG_BOOT y)
+  set_config_bool(mcuboot CONFIG_BOOT_VALIDATE_SLOT0 y)
+  set_config_bool(${DEFAULT_IMAGE} CONFIG_EASNFW_TRIAL_WATCHDOG_APPLICATION y)
+  set(${DEFAULT_IMAGE}_EASNFW_TRIAL_WATCHDOG_COMPONENT "${EASNFW_TRIAL_WATCHDOG_COMPONENT}"
+      CACHE INTERNAL "Trial watchdog component" FORCE)
+endif()

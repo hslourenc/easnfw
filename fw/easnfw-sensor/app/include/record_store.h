@@ -178,6 +178,32 @@ typedef int (*record_store_visit_fn)(uint32_t id, int result,
 int record_store_scan(enum record_store_area area, record_store_visit_fn visit, void *user_data);
 
 /**
+ * @brief Check for any recognized record file without validating its contents.
+ *
+ * Complete, incomplete, legacy and invalid record files all count. Unrelated
+ * names are ignored. This operation does not modify the filesystem.
+ *
+ * @param area Record namespace.
+ * @param present Receives whether a record file exists.
+ * @return 0 on success or a negative filesystem error.
+ */
+int record_store_has_files(enum record_store_area area, bool *present);
+
+/**
+ * @brief Lock an idle record store immediately before a reboot.
+ *
+ * A successful call holds the store mutex, preventing new filesystem activity.
+ * The calling thread must reboot immediately or call record_store_reboot_unlock().
+ *
+ * @return 0 when locked, -EBUSY while an operation is active, or -EIO if a
+ * previous close failed.
+ */
+int record_store_reboot_lock(void);
+
+/** @brief Release a reboot lock when reboot is abandoned. */
+void record_store_reboot_unlock(void);
+
+/**
  * @brief Remove a validated version 2 record with the expected identity.
  *
  * This operation is intended only after a simulated delivery acknowledgment.

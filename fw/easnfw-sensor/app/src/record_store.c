@@ -12,10 +12,11 @@
 
 LOG_MODULE_REGISTER(easnfw_record_store, LOG_LEVEL_INF);
 
-/** Directory reserved for records managed by this application. */
-#define RECORD_DIRECTORY "/SD:/EASNFW"
+/** Mount point and directory reserved for application records. */
+#define RECORD_MOUNT_POINT "/SD:"
+#define RECORD_DIRECTORY RECORD_MOUNT_POINT "/EASNFW"
 /** Verification records never share the product record namespace. */
-#define RECORD_VERIFICATION_DIRECTORY "/SD:/EASNTST"
+#define RECORD_VERIFICATION_DIRECTORY RECORD_MOUNT_POINT "/EASNTST"
 /** Maximum absolute record path, including its terminating zero. */
 #define RECORD_PATH_SIZE sizeof(RECORD_VERIFICATION_DIRECTORY "/FFFFFFFF.REC")
 /** Encoded file header and commit footer sizes. */
@@ -29,6 +30,7 @@ LOG_MODULE_REGISTER(easnfw_record_store, LOG_LEVEL_INF);
 K_MUTEX_DEFINE(record_mutex);
 static struct record_writer *active_writer;
 static struct record_reader *active_reader;
+static unsigned int active_scans;
 static bool storage_unavailable;
 #if defined(CONFIG_EASNFW_IMG_TYPE_VERIF) || defined(CONFIG_ZTEST)
 static bool verification_owned;
@@ -525,6 +527,71 @@ static bool record_name_id(const char *name, uint32_t *id)
 	return true;
 }
 
+int record_store_has_files(enum record_store_area area, bool *present)
+{
+	const char *path = record_directory(area);
+	struct fs_dir_t directory;
+	struct fs_dirent entry;
+	bool found = false;
+	int close_err;
+	int err;
+
+	if (path == NULL || present == NULL) {
+		return -EINVAL;
+	}
+	k_mutex_lock(&record_mutex, K_FOREVER);
+	err = storage_unavailable ? -EIO : fs_stat(path, &entry);
+	if (err == -ENOENT) {
+		struct fs_statvfs filesystem;
+
+		/* A missing mount also returns -ENOENT; it is not an empty store. */
+		err = fs_statvfs(RECORD_MOUNT_POINT, &filesystem);
+		if (err == -ENOENT) {
+			err = -ENODEV;
+		}
+		goto out;
+	}
+	if (err != 0) {
+		goto out;
+	}
+	if (entry.type != FS_DIR_ENTRY_DIR) {
+		err = -ENOTDIR;
+		goto out;
+	}
+	fs_dir_t_init(&directory);
+	err = fs_opendir(&directory, path);
+	if (err != 0) {
+		goto out;
+	}
+	for (;;) {
+		uint32_t id;
+
+		err = fs_readdir(&directory, &entry);
+		if (err != 0 || entry.name[0] == '\0') {
+			break;
+		}
+		if (entry.type == FS_DIR_ENTRY_FILE && record_name_id(entry.name, &id)) {
+			found = true;
+			break;
+		}
+	}
+	close_err = fs_closedir(&directory);
+	if (close_err != 0) {
+		storage_unavailable = true;
+		if (err != 0) {
+			LOG_ERR("Failed to close record directory: %d", close_err);
+		} else {
+			err = close_err;
+		}
+	}
+out:
+	k_mutex_unlock(&record_mutex);
+	if (err == 0) {
+		*present = found;
+	}
+	return err;
+}
+
 int record_store_scan(enum record_store_area area, record_store_visit_fn visit, void *user_data)
 {
 	const char *path = record_directory(area);
@@ -553,6 +620,9 @@ int record_store_scan(enum record_store_area area, record_store_visit_fn visit, 
 	fs_dir_t_init(&directory);
 	err = fs_opendir(&directory, path);
 	opened = err == 0;
+	if (opened) {
+		++active_scans;
+	}
 open_out:
 	k_mutex_unlock(&record_mutex);
 	if (err != 0) {
@@ -587,6 +657,7 @@ open_out:
 	}
 	k_mutex_lock(&record_mutex, K_FOREVER);
 	close_err = fs_closedir(&directory);
+	--active_scans;
 	if (close_err != 0) {
 		storage_unavailable = true;
 	}
@@ -597,6 +668,26 @@ open_out:
 		LOG_ERR("Failed to close record directory: %d", close_err);
 	}
 	return err;
+}
+
+int record_store_reboot_lock(void)
+{
+	int err = k_mutex_lock(&record_mutex, K_NO_WAIT);
+
+	if (err != 0) {
+		return -EBUSY;
+	}
+	if (storage_unavailable || active_writer != NULL || active_reader != NULL ||
+	    active_scans != 0U) {
+		err = storage_unavailable ? -EIO : -EBUSY;
+		k_mutex_unlock(&record_mutex);
+	}
+	return err;
+}
+
+void record_store_reboot_unlock(void)
+{
+	k_mutex_unlock(&record_mutex);
 }
 
 int record_store_remove_delivered(enum record_store_area area, uint32_t id,

@@ -178,7 +178,7 @@ int record_delivery_send(const struct record_delivery *session)
 	sys_put_le32(session->length, request + header);
 	sys_put_le32(session->crc32, request + header + 4U);
 	begin_attempted = true;
-	err = mock_delivery_client_request(request, header + 8U, &offset, &complete);
+	err = backend_delivery_client_request(request, header + 8U, &offset, &complete);
 	if (err != 0) {
 		goto close;
 	}
@@ -210,7 +210,7 @@ int record_delivery_send(const struct record_delivery *session)
 		}
 		request[0] = MOCK_DELIVERY_APPEND;
 		sys_put_le32(position, request + header);
-		err = mock_delivery_client_request(request, header + 4U + count, &acknowledged,
+		err = backend_delivery_client_request(request, header + 4U + count, &acknowledged,
 						   &complete);
 		if (err != 0) {
 			goto close;
@@ -226,7 +226,7 @@ int record_delivery_send(const struct record_delivery *session)
 		goto close;
 	}
 	request[0] = MOCK_DELIVERY_FINISH;
-	err = mock_delivery_client_request(request, header, &acknowledged, &complete);
+	err = backend_delivery_client_request(request, header, &acknowledged, &complete);
 	if (err == 0 && (!complete || acknowledged != session->length)) {
 		err = -EBADMSG;
 	}
@@ -236,7 +236,7 @@ close:
 		int cancel_err;
 
 		request[0] = MOCK_DELIVERY_CANCEL;
-		cancel_err = mock_delivery_client_request(request, header, &acknowledged, &complete);
+		cancel_err = backend_delivery_client_request(request, header, &acknowledged, &complete);
 		if (cancel_err != 0) {
 			LOG_WRN("Could not cancel interrupted record delivery: %d", cancel_err);
 		}
@@ -268,7 +268,7 @@ int record_delivery_cancel(const struct record_delivery *session)
 	}
 	request[0] = MOCK_DELIVERY_CANCEL;
 	memcpy(request + 1, session->transfer_id, MOCK_DELIVERY_ID_SIZE);
-	err = mock_delivery_client_request(request, sizeof(request), &offset, &complete);
+	err = backend_delivery_client_request(request, sizeof(request), &offset, &complete);
 	if (err == 0 && (offset != 0 || complete)) {
 		err = -EBADMSG;
 	}

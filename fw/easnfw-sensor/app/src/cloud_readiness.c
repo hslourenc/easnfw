@@ -76,7 +76,7 @@ static void cloud_readiness_entry(void *arg1, void *arg2, void *arg3)
 	do {
 		err = sensor_power_on_poll();
 		if (err != 0) {
-			LOG_WRN("Simulated power-on delivery pending: %d", err);
+			LOG_WRN("Power-on delivery pending: %d", err);
 			k_sleep(K_SECONDS(CONFIG_EASNFW_UTC_SYNC_RETRY_SECONDS));
 		}
 	} while (err != 0);

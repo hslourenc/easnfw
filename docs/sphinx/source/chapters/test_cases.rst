@@ -1012,6 +1012,29 @@ Expected Results
 
 The command succeeds and reports ``ready``.
 
+.. _easnfw_common_req_023_test_cases:
+
+EASNFW-COMMON-REQ-023 Test Cases
+--------------------------------
+
+.. _easnfw_common_req_023_tc_001:
+
+EASNFW-COMMON-REQ-023-TC-001: secondary image slot protection
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+#. Run the native initialization suite's
+   ``fw_upgrade.test_pending_and_unconfirmed_images_preserve_secondary_slot`` test.
+
+Expected Results
+""""""""""""""""
+
+The test passes: conflicting clients, unconfirmed images, pending swaps and
+unknown swap state reject the exercised operations without changing the saved
+secondary-slot contents. Cancellation fails during a pending swap.
+
 .. _easnfw_common_req_021_test_cases:
 
 EASNFW-COMMON-REQ-021 Test Cases
@@ -1446,6 +1469,210 @@ Expected Results
 """"""""""""""""
 
 The command reports state ``2`` before the timeout.
+
+.. _easnfw_sensor_req_001_test_cases:
+
+EASNFW-SENSOR-REQ-001 Test Cases
+--------------------------------
+
+.. _easnfw_sensor_req_001_tc_001:
+
+EASNFW-SENSOR-REQ-001-TC-001: nonfatal error logging
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+#. Run the native error-handling suite's
+   ``error_handling.test_yx_nonfatal_error_is_logged`` test.
+
+Expected Results
+""""""""""""""""
+
+The test passes: the shared Error Handling Thread logs the queued error and
+its value at error severity.
+
+.. _easnfw_cloud_req_001_test_cases:
+
+EASNFW-CLOUD-REQ-001 Test Cases
+-------------------------------
+
+.. _easnfw_cloud_req_001_tc_001:
+
+EASNFW-CLOUD-REQ-001-TC-001: nonfatal error logging
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+#. Run the native error-handling suite's
+   ``error_handling.test_yx_nonfatal_error_is_logged`` test.
+
+Expected Results
+""""""""""""""""
+
+The test passes: the shared Error Handling Thread logs the queued error and
+its value at error severity.
+
+.. _easnfw_cloud_req_007_test_cases:
+
+EASNFW-CLOUD-REQ-007 Test Cases
+-------------------------------
+
+These cases require LTE-M registration, verification builds with compatible
+trial watchdogs, and an EASNFW-CLOUD build with the coordinator and activation
+option enabled. Use a disposable candidate with a newer numeric
+version and the target's matching protected watchdog contract. Prepare
+EASNFW-SENSOR without pending product records; do not remove existing records
+to prepare the test. The source protocol and status fields are described in
+:ref:`experimental_automatic_update`. Restore the original verification
+images after the cases.
+
+.. _easnfw_cloud_req_007_tc_001:
+
+EASNFW-CLOUD-REQ-007-TC-001: valid EASNFW-SENSOR update
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+#. Run ``reset sensor`` and record both firmware versions.
+#. Offer and stream a valid signed EASNFW-SENSOR candidate using
+   ``cloud_mock_update HEX``.
+#. Poll ``cloud_update_attempt`` and ``cloud_update_status`` until the
+   attempt is resolved or the test timeout expires.
+#. Run ``print_fw_ver sensor`` and ``update_peer_status``.
+
+Expected Results
+""""""""""""""""
+
+The attempt is confirmed, and EASNFW-SENSOR reports the candidate version and
+a confirmed running image.
+
+.. _easnfw_cloud_req_007_tc_002:
+
+EASNFW-CLOUD-REQ-007-TC-002: rejected EASNFW-SENSOR update
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+Follow :ref:`easnfw_cloud_req_007_tc_001` with an otherwise valid candidate
+whose signed image payload was altered after signing.
+
+Expected Results
+""""""""""""""""
+
+The attempt is not installed, and EASNFW-SENSOR reports its original version
+and a confirmed running image.
+
+.. _easnfw_cloud_req_007_tc_003:
+
+EASNFW-CLOUD-REQ-007-TC-003: EASNFW-SENSOR trial rollback
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+Follow :ref:`easnfw_cloud_req_007_tc_001` with a signed candidate configured
+to fail EASNFW-SENSOR startup before confirmation.
+
+Expected Results
+""""""""""""""""
+
+The attempt is not installed or rolled back, and EASNFW-SENSOR reports its
+original version and a confirmed running image.
+
+.. _easnfw_cloud_req_007_tc_004:
+
+EASNFW-CLOUD-REQ-007-TC-004: interrupted EASNFW-SENSOR transfer
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+#. Run ``reset sensor`` and record EASNFW-SENSOR's version.
+#. Offer a valid EASNFW-SENSOR candidate and send one block using
+   ``cloud_mock_update HEX``.
+#. Poll ``cloud_update_attempt`` until the transfer is recorded, then run
+   ``reset cloud``.
+#. Poll ``cloud_update_attempt`` and ``update_peer_status`` until recovery
+   finishes or the test timeout expires.
+#. Run ``print_fw_ver sensor``.
+
+Expected Results
+""""""""""""""""
+
+The attempt is not installed, the receiver is idle and confirmed, and
+EASNFW-SENSOR reports its original version.
+
+.. _easnfw_cloud_req_007_tc_005:
+
+EASNFW-CLOUD-REQ-007-TC-005: valid EASNFW-CLOUD update
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+Follow :ref:`easnfw_cloud_req_007_tc_001` with a valid signed EASNFW-CLOUD
+candidate, ``print_fw_ver cloud`` and ``update_local_status``.
+
+Expected Results
+""""""""""""""""
+
+The attempt is confirmed, and EASNFW-CLOUD reports the candidate version and
+a confirmed running image.
+
+.. _easnfw_cloud_req_007_tc_006:
+
+EASNFW-CLOUD-REQ-007-TC-006: rejected EASNFW-CLOUD update
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+Follow :ref:`easnfw_cloud_req_007_tc_005` with an otherwise valid candidate
+whose signed image payload was altered after signing.
+
+Expected Results
+""""""""""""""""
+
+The attempt is not installed, and EASNFW-CLOUD reports its original version
+and a confirmed running image.
+
+.. _easnfw_cloud_req_007_tc_007:
+
+EASNFW-CLOUD-REQ-007-TC-007: EASNFW-CLOUD trial rollback
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+Follow :ref:`easnfw_cloud_req_007_tc_005` with a signed candidate configured
+to fail EASNFW-CLOUD startup before confirmation.
+
+Expected Results
+""""""""""""""""
+
+The attempt is not installed or rolled back, and EASNFW-CLOUD reports its
+original version and a confirmed running image.
+
+.. _easnfw_cloud_req_007_tc_008:
+
+EASNFW-CLOUD-REQ-007-TC-008: interrupted EASNFW-CLOUD transfer
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Procedure
+"""""""""
+
+Follow :ref:`easnfw_cloud_req_007_tc_004` with an EASNFW-CLOUD candidate,
+``update_local_status`` and ``print_fw_ver cloud``.
+
+Expected Results
+""""""""""""""""
+
+The attempt is not installed, the receiver is idle and confirmed, and
+EASNFW-CLOUD reports its original version.
 
 .. _easnfw_cloud_req_006_test_cases:
 

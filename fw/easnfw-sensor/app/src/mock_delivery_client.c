@@ -10,7 +10,7 @@
 K_MUTEX_DEFINE(mock_delivery_client_mutex);
 static struct ifl_tx_result delivery_result;
 
-int mock_delivery_client_request(const uint8_t *request, size_t length, uint32_t *offset,
+int backend_delivery_client_request(const uint8_t *request, size_t length, uint32_t *offset,
 				 bool *complete)
 {
 	const struct ifl_tx_params params = {

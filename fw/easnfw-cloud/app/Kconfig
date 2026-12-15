@@ -20,6 +20,22 @@ config EASNFW_VERIF_UPLOAD_RECEIVER
 	depends on EASNFW_IMG_TYPE_VERIF
 	default y
 
+config EASNFW_AUTOMATIC_UPDATE_COORDINATOR
+	bool "Enable automatic update coordination"
+	default y
+	help
+	  Discover and stage updates and reconcile persisted attempts.
+	  Verification builds use a simulated source; normal builds have no
+	  backend. Activation and reset require the separate activation option.
+
+config EASNFW_EXPERIMENTAL_UPDATE_ACTIVATION
+	bool "Enable automatic update activation and reboot"
+	depends on EASNFW_AUTOMATIC_UPDATE_COORDINATOR && EASNFW_TRIAL_WATCHDOG_APPLICATION
+	default y
+	help
+	  Coordinate an EASNFW-SENSOR pause and pending records before requesting
+	  a test upgrade and reboot.
+
 config EASNFW_CONNECTIVITY_STACK_SIZE
 	int "Connectivity service stack size"
 	default 2048

@@ -1,0 +1,14 @@
+config EASNFW_TRIAL_WATCHDOG_BOOT
+	bool "Start the trial watchdog in MCUboot"
+	depends on WATCHDOG && SOC_FAMILY_NORDIC_NRF
+
+config EASNFW_TRIAL_WATCHDOG_APPLICATION
+	bool "Feed the MCUboot trial watchdog after image confirmation"
+	depends on BOOTLOADER_MCUBOOT && SOC_FAMILY_NORDIC_NRF
+
+config EASNFW_TRIAL_WATCHDOG_TIMEOUT_MS
+	int "Trial watchdog timeout in milliseconds"
+	depends on EASNFW_TRIAL_WATCHDOG_BOOT || EASNFW_TRIAL_WATCHDOG_APPLICATION
+	range 30000 600000
+	default 180000
+

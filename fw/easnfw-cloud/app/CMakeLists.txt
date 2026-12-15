@@ -8,11 +8,11 @@ target_include_directories(app PRIVATE ../../shared src)
 target_sources(app PRIVATE
 	src/main.c
 	src/connectivity.c
-	src/mock_delivery.c
-	src/mock_delivery_service.c
-	src/mock_payload.c
+	src/update_attempt.c
+	src/update_transfer.c
 	src/debug_payload.c
 	src/power_on.c
+	src/update_peer.c
 	src/diagnostic_context.c
 	../../shared/error_handling/error_handling.c
 	../../shared/error_handling/diagnostic_store.c
@@ -35,10 +35,27 @@ target_sources(app PRIVATE
 )
 
 target_sources_ifdef(CONFIG_EASNFW_IMG_TYPE_VERIF app PRIVATE
+	src/mock_delivery.c
+	src/mock_update.c
+	src/mock_update_service.c
+	src/mock_delivery_service.c
+	src/mock_payload.c
 	../../shared/verification/verification.c
+)
+
+target_sources_ifndef(CONFIG_EASNFW_IMG_TYPE_VERIF app PRIVATE
+	src/backend_unavailable.c
 )
 
 target_sources_ifdef(CONFIG_EASNFW_VERIF_UPLOAD_RECEIVER app PRIVATE
 	../../shared/verification/upload.c
 	../../shared/verification/thread_upload.c
+)
+
+target_sources_ifdef(CONFIG_EASNFW_AUTOMATIC_UPDATE_COORDINATOR app PRIVATE
+	src/update_service.c
+	../../shared/fw_upgrade/receiver.c
+	../../shared/fw_upgrade/receiver_protocol.c
+	../../shared/fw_upgrade/thread_receiver.c
+	../../shared/fw_upgrade/trial.c
 )

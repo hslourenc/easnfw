@@ -27,6 +27,12 @@ config EASNFW_VERIF_FAIL_READINESS_START
 	help
 	  Prevent readiness polling from starting to verify image rollback.
 
+config EASNFW_AUTOMATIC_UPDATE_RECEIVER
+	bool "Enable the automatic-update receiver"
+	default y
+	help
+	  Enable the IFL endpoint for staging automatic update images.
+
 config EASNFW_TRACK_LEN_SECONDS
 	int "Audio track duration (seconds)"
 	default 60

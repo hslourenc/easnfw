@@ -7,11 +7,18 @@
 #include "objects/msgqueues.h"
 #include "objects/semaphores.h"
 #include "objects/threads.h"
+#ifdef CONFIG_EASNFW_AUTOMATIC_UPDATE_RECEIVER
+#include "fw_upgrade/receiver_protocol.h"
+#include "ifl/update_quiesce_protocol.h"
+#include "update_quiesce.h"
+#endif
 
 #ifdef CONFIG_EASNFW_CLOUD
 #include "connectivity.h"
 #include "debug_payload.h"
+#ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
 #include "mock_delivery_service.h"
+#endif
 #endif
 
 #ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
@@ -40,6 +47,29 @@ static enum ifl_status handle_command(size_t *response_len)
 	struct ifl_fw_info peer;
 
 	*response_len = 0;
+#ifdef CONFIG_EASNFW_AUTOMATIC_UPDATE_RECEIVER
+	if (received.command == IFL_CMD_UPDATE_QUIESCE) {
+		int err = update_quiesce_handle(received.payload, received.payload_len, response);
+
+		if (err != 0) {
+			return err == -EINVAL || err == -ENOTSUP ? IFL_STAT__BAD_PARAM :
+								 IFL_STAT__INTERNAL_ERR;
+		}
+		*response_len = IFL_UPDATE_QUIESCE_RESPONSE_SIZE;
+		return IFL_STAT__OK;
+	}
+	if (received.command == IFL_CMD_FW_RECEIVER) {
+		int err = fw_receiver_protocol_handle(received.payload, received.payload_len,
+						      response);
+
+		if (err != 0) {
+			return err == -EINVAL || err == -ENOTSUP ? IFL_STAT__BAD_PARAM :
+								 IFL_STAT__INTERNAL_ERR;
+		}
+		*response_len = FW_RECEIVER_RESPONSE_SIZE;
+		return IFL_STAT__OK;
+	}
+#endif
 	if (received.command == IFL_CMD_DIAGNOSTIC_CONTEXT) {
 		struct diagnostic_context context = {0};
 
@@ -74,7 +104,8 @@ static enum ifl_status handle_command(size_t *response_len)
 		       (err == -EBUSY ? IFL_STAT__BUSY : IFL_STAT__BAD_PARAM);
 	}
 	if (received.command == IFL_CMD_MOCK_DELIVERY) {
-		int err = cloud_mock_delivery_request(received.payload, received.payload_len, response);
+#ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
+		int err = cloud_backend_delivery_request(received.payload, received.payload_len, response);
 
 		if (err == -EAGAIN || err == -EBUSY) {
 			return IFL_STAT__BUSY;
@@ -84,6 +115,9 @@ static enum ifl_status handle_command(size_t *response_len)
 		}
 		*response_len = MOCK_DELIVERY_RESPONSE_SIZE;
 		return IFL_STAT__OK;
+#else
+		return IFL_STAT__NOT_SUPPORTED;
+#endif
 	}
 	if (received.command == IFL_CMD_CLOUD_STATUS) {
 		struct cloud_connectivity_status status;

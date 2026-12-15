@@ -57,7 +57,7 @@ int sensor_power_on_poll(void)
 	memcpy(request + 1, transfer_id, sizeof(transfer_id));
 	sys_put_le32((uint32_t)payload_length, request + header);
 	sys_put_le32(payload_crc, request + header + 4U);
-	err = mock_delivery_client_request(request, header + 8U, &offset, &complete);
+	err = backend_delivery_client_request(request, header + 8U, &offset, &complete);
 	if (err != 0) {
 		return err;
 	}
@@ -68,7 +68,7 @@ int sensor_power_on_poll(void)
 		request[0] = MOCK_DELIVERY_APPEND;
 		sys_put_le32(offset, request + header);
 		memcpy(request + header + 4U, payload + offset, payload_length - offset);
-		err = mock_delivery_client_request(request, header + 4U + payload_length - offset,
+		err = backend_delivery_client_request(request, header + 4U + payload_length - offset,
 						   &offset, &complete);
 		if (err != 0) {
 			return err;
@@ -79,7 +79,7 @@ int sensor_power_on_poll(void)
 	}
 	if (!complete) {
 		request[0] = MOCK_DELIVERY_FINISH;
-		err = mock_delivery_client_request(request, header, &offset, &complete);
+		err = backend_delivery_client_request(request, header, &offset, &complete);
 		if (err != 0) {
 			return err;
 		}

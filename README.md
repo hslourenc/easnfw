@@ -13,9 +13,9 @@ reference; consult the Sphinx [introduction](docs/sphinx/source/chapters/introdu
 [open-items register](docs/sphinx/source/chapters/open_items.rst) for current
 details.
 
-> **Warning:** Cloud delivery is simulated. EASNFW-SENSOR may delete product
-> records after a simulated acknowledgment even though no cloud copy exists.
-> Verification images use disposable records instead.
+> **Warning:** Normal builds have no cloud backend yet. Records are retained
+> locally and firmware updates cannot be discovered. Verification builds use a
+> simulated backend and disposable records; no cloud copy is created.
 
 EASNFW is subdivided into two components:
 
@@ -23,7 +23,7 @@ EASNFW is subdivided into two components:
   responsible for interfacing with the system sensors, and for processing,
   storing and retrieving the acquired data.
 - **EASNFW-CLOUD** — runs on the nRF9151 SiP (nRF9151 SMA DK) and is
-  responsible for LTE-M connectivity and simulated cloud delivery.
+  responsible for LTE-M connectivity and cloud communication.
 
 ## Repository layout
 
@@ -166,5 +166,8 @@ flashes the common verification image; subsequent runs can omit
 `--common-prep`. Each case prepares its candidate by default. After each case,
 EASNFW-CLI checks the running version and restores the retained verification
 image if the versions differ or the running version cannot be checked.
+Simulated-update cases are available as
+`easnfw-cloud-req-007-tc-001` through `easnfw-cloud-req-007-tc-008`; they
+require both board IDs, LTE-M and watchdog-enabled verification builds.
 See the [verification chapter](docs/sphinx/source/chapters/verification.rst)
 for dependencies, stage options, and restoration details.

@@ -187,10 +187,10 @@ static void debug_entry(void *arg1, void *arg2, void *arg3)
 			continue;
 		}
 		do {
-			err = cloud_mock_payload_send(message + DIAGNOSTIC_MESSAGE_ID_OFFSET,
+			err = cloud_backend_payload_send(message + DIAGNOSTIC_MESSAGE_ID_OFFSET,
 						      payload, sizeof(payload));
 			if (err != 0) {
-				LOG_WRN("Simulated debug delivery pending: %d", err);
+				LOG_WRN("Debug delivery pending: %d", err);
 				k_sleep(K_SECONDS(CONFIG_EASNFW_CONNECTIVITY_RETRY_SECONDS));
 			}
 		} while (err != 0);

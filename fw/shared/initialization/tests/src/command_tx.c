@@ -8,6 +8,8 @@
 #include "objects/threads.h"
 #include "uart_mock.h"
 #include "verification/verification.h"
+#include "fw_upgrade/receiver_protocol.h"
+#include "update_peer.h"
 
 #include <errno.h>
 #include <string.h>
@@ -141,6 +143,125 @@ ZTEST(ifl_command_tx, test_requests_retries_and_copied_payload)
 	zassert_false(result.response_timed_out);
 	zassert_equal(result.response_len, MOCK_DELIVERY_RESPONSE_SIZE);
 	zassert_ok(test_uart_get_frame(&frame, decoded, sizeof(decoded)));
+	test_uart_set_reply_mode(REPLY_BAD_MOCK_RESPONSE);
+	zassert_equal(ifl_transmit_sync(&params, &result), IFL_TX_REQ_STATUS_SUCCESS);
+	zassert_true(result.cmd_accepted);
+	zassert_true(result.response_timed_out);
+	zassert_ok(test_uart_get_frame(&frame, decoded, sizeof(decoded)));
+	params.command = IFL_CMD_FW_RECEIVER;
+	payload[0] = FW_RECEIVER_STATUS;
+	test_uart_set_reply_mode(REPLY_OK);
+	zassert_equal(ifl_transmit_sync(&params, &result), IFL_TX_REQ_STATUS_SUCCESS);
+	zassert_true(result.cmd_accepted);
+	zassert_false(result.response_timed_out);
+	zassert_equal(result.response_len, FW_RECEIVER_RESPONSE_SIZE);
+	zassert_ok(test_uart_get_frame(&frame, decoded, sizeof(decoded)));
+	{
+		struct fw_receiver_status receiver_status;
+		struct fw_trial trial;
+		const uint8_t session[FW_RECEIVER_ID_SIZE] = {1};
+		uint8_t flags;
+		int scan_error;
+		int operation_error;
+
+		zassert_ok(cloud_update_peer_quiesce(IFL_UPDATE_QUIESCE_ACQUIRE, session, 1000,
+						     &flags, &scan_error, &operation_error));
+		zassert_ok(operation_error);
+		zassert_ok(scan_error);
+		zassert_equal(flags, IFL_UPDATE_QUIESCE_QUIESCENT);
+		zassert_ok(test_uart_get_frame(&frame, decoded, sizeof(decoded)));
+		zassert_equal(frame.command, IFL_CMD_UPDATE_QUIESCE);
+		zassert_equal(sys_get_le32(frame.payload + 1U + FW_RECEIVER_ID_SIZE), 1000);
+		zassert_ok(cloud_update_peer_trial_get(&trial, &operation_error));
+		zassert_ok(operation_error);
+		zassert_equal(trial.result, FW_TRIAL_NONE);
+		zassert_ok(test_uart_get_frame(&frame, decoded, sizeof(decoded)));
+		zassert_ok(cloud_update_peer_request(payload, 1, &receiver_status,
+						     &operation_error));
+		zassert_ok(operation_error);
+		zassert_equal(receiver_status.phase, FW_RECEIVER_IDLE);
+		zassert_equal(receiver_status.next_offset, 0);
+		zassert_ok(test_uart_get_frame(&frame, decoded, sizeof(decoded)));
+		test_uart_set_reply_mode(REPLY_RECEIVER_OPERATION_ERROR);
+		zassert_ok(cloud_update_peer_request(payload, 1, &receiver_status,
+						     &operation_error));
+		zassert_equal(operation_error, -EBUSY);
+		zassert_ok(test_uart_get_frame(&frame, decoded, sizeof(decoded)));
+		zassert_ok(cloud_update_peer_trial_get(&trial, &operation_error));
+		zassert_equal(operation_error, -EBUSY);
+		zassert_ok(test_uart_get_frame(&frame, decoded, sizeof(decoded)));
+		zassert_ok(cloud_update_peer_quiesce(IFL_UPDATE_QUIESCE_STATUS, session, 0,
+						     &flags, &scan_error, &operation_error));
+		zassert_equal(operation_error, -EBUSY);
+		zassert_ok(test_uart_get_frame(&frame, decoded, sizeof(decoded)));
+		test_uart_set_reply_mode(REPLY_BAD_MOCK_RESPONSE);
+		zassert_equal(cloud_update_peer_request(payload, 1, &receiver_status,
+							&operation_error), -EIO);
+		for (int i = 0; i < CONFIG_IFL_CMD_FW_INFO_MAX_ATTEMPTS; ++i) {
+			zassert_ok(test_uart_get_frame(&frame, decoded, sizeof(decoded)));
+		}
+		{
+			uint8_t response[VERIFICATION_UPDATE_PEER_STATUS_SIZE];
+			size_t response_len;
+
+			test_uart_set_reply_mode(REPLY_OK);
+			zassert_equal(verification_handle(VERIFICATION_UPDATE_PEER_STATUS, response,
+							  sizeof(response), &response_len),
+				      IFL_STAT__OK);
+			zassert_true(verification_response_valid(VERIFICATION_UPDATE_PEER_STATUS,
+								 response, response_len));
+			zassert_equal(response[9], FW_RECEIVER_IDLE);
+			zassert_ok(test_uart_get_frame(&frame, decoded, sizeof(decoded)));
+			response[9] = FW_RECEIVER_STAGED + 1U;
+			zassert_false(verification_response_valid(VERIFICATION_UPDATE_PEER_STATUS,
+								  response, response_len));
+		}
+		{
+			const size_t header = 1U + VERIFICATION_RESET_TOKEN_SIZE;
+			uint8_t request[1U + VERIFICATION_RESET_TOKEN_SIZE + 1U +
+					FW_RECEIVER_ID_SIZE + 4U] = {VERIFICATION_UPDATE_QUIESCE};
+			uint8_t response[1U + IFL_UPDATE_QUIESCE_RESPONSE_SIZE];
+			uint8_t token_response[1U + VERIFICATION_RESET_TOKEN_SIZE];
+			size_t response_len;
+
+			zassert_equal(verification_handle(VERIFICATION_RESET_TOKEN, token_response,
+							  sizeof(token_response), &response_len),
+				      IFL_STAT__OK);
+			memcpy(request + 1U, token_response + 1U, VERIFICATION_RESET_TOKEN_SIZE);
+			request[header] = IFL_UPDATE_QUIESCE_ACQUIRE;
+			memcpy(request + header + 1U, session, sizeof(session));
+			sys_put_le32(1000, request + header + 1U + sizeof(session));
+			zassert_equal(verification_handle_request(request, sizeof(request) - 1U,
+					response, sizeof(response), &response_len), IFL_STAT__BAD_LEN);
+			request[1] ^= 1U;
+			zassert_equal(verification_handle_request(request, sizeof(request), response,
+					sizeof(response), &response_len), IFL_STAT__BAD_PARAM);
+			request[1] ^= 1U;
+			zassert_equal(verification_handle_request(request, sizeof(request), response,
+					sizeof(response), &response_len), IFL_STAT__OK);
+			zassert_true(verification_response_valid(VERIFICATION_UPDATE_QUIESCE,
+								 response, response_len));
+			zassert_equal(response[1], IFL_UPDATE_QUIESCE_ACQUIRE);
+			zassert_equal(response[6], IFL_UPDATE_QUIESCE_QUIESCENT);
+			zassert_ok(test_uart_get_frame(&frame, decoded, sizeof(decoded)));
+			zassert_equal(frame.command, IFL_CMD_UPDATE_QUIESCE);
+			zassert_mem_equal(frame.payload + 1U, session, sizeof(session));
+			zassert_equal(sys_get_le32(frame.payload + 1U + sizeof(session)), 1000);
+			response[6] |= 0x80U;
+			zassert_false(verification_response_valid(VERIFICATION_UPDATE_QUIESCE,
+								  response, response_len));
+			test_uart_set_reply_mode(REPLY_RECEIVER_OPERATION_ERROR);
+			request[header] = IFL_UPDATE_QUIESCE_STATUS;
+			zassert_equal(verification_handle_request(request, sizeof(request) - 4U,
+					response, sizeof(response), &response_len), IFL_STAT__OK);
+			zassert_true(verification_response_valid(VERIFICATION_UPDATE_QUIESCE,
+								 response, response_len));
+			zassert_equal((int32_t)sys_get_le32(response + 2U), -EBUSY);
+			zassert_equal(response[6], 0);
+			zassert_ok(test_uart_get_frame(&frame, decoded, sizeof(decoded)));
+			test_uart_set_reply_mode(REPLY_OK);
+		}
+	}
 	test_uart_set_reply_mode(REPLY_BAD_MOCK_RESPONSE);
 	zassert_equal(ifl_transmit_sync(&params, &result), IFL_TX_REQ_STATUS_SUCCESS);
 	zassert_true(result.cmd_accepted);

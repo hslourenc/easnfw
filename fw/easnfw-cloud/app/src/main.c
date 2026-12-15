@@ -4,6 +4,9 @@
 #include "connectivity.h"
 #include "fatal_peer.h"
 #include "debug_payload.h"
+#ifdef CONFIG_EASNFW_AUTOMATIC_UPDATE_COORDINATOR
+#include "update_service.h"
+#endif
 
 #include <errno.h>
 #include <zephyr/kernel.h>
@@ -53,9 +56,28 @@ int main(void)
 	int init_err = init_run(INIT_COMPONENT_CLOUD);
 	int debug_err = cloud_debug_start();
 	int connectivity_err = cloud_connectivity_start(init_err == 0 && debug_err == 0);
+#ifdef CONFIG_EASNFW_AUTOMATIC_UPDATE_COORDINATOR
+	int update_err = cloud_update_service_start();
+
+#endif
+#ifndef CONFIG_EASNFW_IMG_TYPE_VERIF
+	LOG_WRN("Cloud backend unavailable: delivery and update discovery are disabled");
+#endif
+#ifdef CONFIG_EASNFW_AUTOMATIC_UPDATE_COORDINATOR
+	if (update_err != 0) {
+		LOG_ERR("Failed to start update worker: %d", update_err);
+	}
+#endif
 
 	if (debug_err != 0) {
 		LOG_ERR("Failed to start debug payload worker: %d", debug_err);
 	}
-	return init_err != 0 ? init_err : (debug_err != 0 ? debug_err : connectivity_err);
+	if (init_err != 0 || debug_err != 0 || connectivity_err != 0) {
+		return init_err != 0 ? init_err : (debug_err != 0 ? debug_err : connectivity_err);
+	}
+#ifdef CONFIG_EASNFW_AUTOMATIC_UPDATE_COORDINATOR
+	return update_err;
+#else
+	return 0;
+#endif
 }

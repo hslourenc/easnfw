@@ -12,9 +12,17 @@ static atomic_t write_count;
 static atomic_t upgrade_count;
 static atomic_t fail_write;
 
+int real_fw_upgrade_write(enum fw_upgrade_owner owner, size_t offset, const uint8_t *data,
+			  size_t length);
+int real_fw_upgrade_request(enum fw_upgrade_owner owner);
+int real_fw_upgrade_cancel(enum fw_upgrade_owner owner);
+
 int fw_upgrade_write(enum fw_upgrade_owner owner, size_t offset, const uint8_t *data,
 		     size_t length)
 {
+	if (owner == FW_UPGRADE_OWNER_AUTOMATIC) {
+		return real_fw_upgrade_write(owner, offset, data, length);
+	}
 	zassert_equal(owner, FW_UPGRADE_OWNER_VERIFICATION);
 	ARG_UNUSED(offset);
 	ARG_UNUSED(data);
@@ -27,9 +35,17 @@ int fw_upgrade_write(enum fw_upgrade_owner owner, size_t offset, const uint8_t *
 
 int fw_upgrade_request(enum fw_upgrade_owner owner)
 {
+	if (owner == FW_UPGRADE_OWNER_AUTOMATIC) {
+		return real_fw_upgrade_request(owner);
+	}
 	zassert_equal(owner, FW_UPGRADE_OWNER_VERIFICATION);
 	atomic_inc(&upgrade_count);
 	return 0;
+}
+
+int fw_upgrade_cancel(enum fw_upgrade_owner owner)
+{
+	return real_fw_upgrade_cancel(owner);
 }
 
 static void wait_for_phase(enum verification_upload_phase phase,

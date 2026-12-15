@@ -1,0 +1,14 @@
+config EASNFW_TRIAL_WATCHDOG
+	bool "MCUboot trial watchdog"
+	depends on BOOTLOADER_MCUBOOT
+	default y
+	help
+	  Start a watchdog in MCUboot and feed it only after the application
+	  image is confirmed. All images used with this bootloader must support
+	  the same watchdog configuration. This does not enable automatic updates.
+
+config EASNFW_TRIAL_WATCHDOG_TIMEOUT_MS
+	int "Trial watchdog timeout in milliseconds"
+	depends on EASNFW_TRIAL_WATCHDOG
+	range 30000 600000
+	default 180000

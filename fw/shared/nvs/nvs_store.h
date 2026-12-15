@@ -10,6 +10,10 @@ enum nvs_store_entry {
 	NVS_STORE_RESET_HISTORY = 0x100,
 	/** Most recent non-reset fatal diagnostic snapshot. */
 	NVS_STORE_DIAGNOSTIC = 0x101,
+	/** Most recent automatic-update trial and outcome. */
+	NVS_STORE_UPDATE_TRIAL = 0x102,
+	/** Unresolved EASNFW-CLOUD automatic-update coordinator attempt. */
+	NVS_STORE_CLOUD_UPDATE_ATTEMPT = 0x103,
 #ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
 	/** Isolated diagnostic snapshot for verification fault injection. */
 	NVS_STORE_VERIFICATION_DIAGNOSTIC = 0x1f0,

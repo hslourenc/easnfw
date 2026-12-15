@@ -13,7 +13,13 @@ static uint32_t hwinfo_cause;
 static int nvs_status_at_error_init;
 atomic_t test_confirmation_calls;
 atomic_t test_confirmation_result;
+atomic_t test_watchdog_result;
 K_SEM_DEFINE(test_confirmation_attempted, 0, 1);
+
+int trial_watchdog_check(void)
+{
+	return (int)atomic_get(&test_watchdog_result);
+}
 
 void test_set_hwinfo_result(int result)
 {

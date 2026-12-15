@@ -2,11 +2,15 @@
 #include "record_delivery.h"
 #include "record_store.h"
 #include "mock_delivery.h"
+#include "mock_payload.h"
+#include "mock_update_service.h"
 #include "ifl/ifl.h"
+#include "ifl/update_quiesce_protocol.h"
 #include "initialization/power_on_payload.h"
 #include "periodic_acquisition.h"
 #include "error_handling/error_handling.h"
 #include "sensor_power_on.h"
+#include "update_quiesce.h"
 
 #include <errno.h>
 #include <ff.h>
@@ -28,9 +32,13 @@ static bool fail_close;
 static unsigned int audio_reads;
 static unsigned int audio_stops;
 static unsigned int cancel_after;
+static unsigned int pause_after;
+static bool pause_for_update;
+static const uint8_t update_session[FW_RECEIVER_ID_SIZE] = {1};
 static bool fail_audio_read;
 static struct mock_delivery mock_backend;
 static bool mock_online;
+static bool backend_unavailable;
 static bool lose_finish_response;
 static bool corrupt_finish_response;
 static bool corrupt_resume_response;
@@ -41,6 +49,19 @@ static const struct record_delivery *stop_delivery_session;
 static int stopped_delivery_result;
 static bool test_utc_valid;
 static int utc_status_error;
+
+int __real_backend_delivery_client_request(const uint8_t *request, size_t length, uint32_t *offset,
+					bool *complete);
+int unavailable_delivery_client_request(const uint8_t *request, size_t length, uint32_t *offset,
+					bool *complete);
+
+int __wrap_backend_delivery_client_request(const uint8_t *request, size_t length, uint32_t *offset,
+					bool *complete)
+{
+	return backend_unavailable ?
+		unavailable_delivery_client_request(request, length, offset, complete) :
+		__real_backend_delivery_client_request(request, length, offset, complete);
+}
 
 int ifl_cloud_status_get(struct cloud_connectivity_status *status, struct ifl_tx_result *result)
 {
@@ -128,6 +149,20 @@ int sensors_audio_read(int16_t *samples, size_t capacity, size_t *count)
 	}
 	*count = capacity;
 	audio_reads++;
+	if (pause_after != 0 && audio_reads == pause_after) {
+		if (pause_for_update) {
+			struct update_quiesce_status status;
+
+			zassert_ok(update_quiesce_acquire(update_session,
+							  UPDATE_QUIESCE_MAX_LEASE_MS));
+			zassert_ok(update_quiesce_get(update_session, &status));
+			zassert_false(status.quiescent);
+			zassert_equal(update_quiesce_scan(update_session), -EAGAIN);
+		} else {
+			acquisition_pause();
+		}
+		zassert_false(acquisition_is_quiescent());
+	}
 	if (cancel_after != 0 && audio_reads == cancel_after) {
 		if (stop_delivery_session != NULL) {
 			stop_on_append = true;
@@ -200,12 +235,16 @@ static int visit(uint32_t id, int result, const struct record_metadata *metadata
 static void before(void *fixture)
 {
 	ARG_UNUSED(fixture);
+	acquisition_resume();
+	pause_after = 0;
+	pause_for_update = false;
 	audio_reads = 0;
 	audio_stops = 0;
 	cancel_after = 0;
 	fail_audio_read = false;
 	memset(&mock_backend, 0, sizeof(mock_backend));
 	mock_online = true;
+	backend_unavailable = false;
 	lose_finish_response = false;
 	corrupt_finish_response = false;
 	corrupt_resume_response = false;
@@ -348,8 +387,13 @@ ZTEST(record_store, test_pending_product_records_retry_and_remove_after_acknowle
 	struct record_metadata actual;
 	struct record_writer writer;
 	uint8_t audio[] = {1, 2, 3, 4};
+	bool present;
 
+	zassert_ok(record_store_has_files(RECORD_STORE_PRODUCT, &present));
+	zassert_false(present);
 	zassert_ok(record_store_begin(&writer, RECORD_STORE_PRODUCT, &metadata));
+	zassert_ok(record_store_has_files(RECORD_STORE_PRODUCT, &present));
+	zassert_true(present);
 	zassert_ok(record_store_append(&writer, audio, sizeof(audio)));
 	zassert_ok(record_store_finish(&writer));
 	mock_online = false;
@@ -358,7 +402,64 @@ ZTEST(record_store, test_pending_product_records_retry_and_remove_after_acknowle
 	mock_online = true;
 	zassert_ok(record_delivery_process_pending());
 	zassert_equal(record_store_validate(RECORD_STORE_PRODUCT, metadata.id, &actual), -ENOENT);
+	zassert_ok(record_store_has_files(RECORD_STORE_PRODUCT, &present));
+	zassert_false(present);
 	zassert_equal(record_delivery_process_pending(), -ENODATA);
+}
+
+ZTEST(record_store, test_unavailable_backend_retains_records_and_rejects_delivery)
+{
+	struct record_metadata metadata = {
+		.id = 42, .sample_rate_hz = 48000, .utc_ms = 123456, .audio_bytes = 4,
+	};
+	struct record_metadata actual;
+	struct record_writer writer;
+	struct mock_update_status status = {.active = true};
+	uint8_t audio[] = {1, 2, 3, 4};
+
+	zassert_ok(record_store_begin(&writer, RECORD_STORE_PRODUCT, &metadata));
+	zassert_ok(record_store_append(&writer, audio, sizeof(audio)));
+	zassert_ok(record_store_finish(&writer));
+	backend_unavailable = true;
+	zassert_equal(record_delivery_process_pending(), -ENOTSUP);
+	zassert_ok(record_store_validate(RECORD_STORE_PRODUCT, metadata.id, &actual));
+	zassert_equal(cloud_backend_payload_send(NULL, NULL, 0), -ENOTSUP);
+	zassert_equal(cloud_update_source_status(&status), -ENOTSUP);
+	zassert_true(status.active);
+}
+
+ZTEST(record_store, test_record_presence_requires_a_mounted_store)
+{
+	bool present = true;
+	struct update_quiesce_status status;
+	uint8_t request[1U + FW_RECEIVER_ID_SIZE] = {IFL_UPDATE_QUIESCE_STATUS};
+	uint8_t response[IFL_UPDATE_QUIESCE_RESPONSE_SIZE];
+
+	zassert_ok(record_store_has_files(RECORD_STORE_PRODUCT, &present));
+	zassert_false(present);
+	zassert_ok(fs_unmount(&mount_point));
+	present = true;
+	zassert_equal(record_store_has_files(RECORD_STORE_PRODUCT, &present), -ENODEV);
+	zassert_true(present);
+	zassert_ok(update_quiesce_acquire(update_session, UPDATE_QUIESCE_MAX_LEASE_MS));
+	zassert_ok(update_quiesce_scan(update_session));
+	for (int i = 0; i < 500; ++i) {
+		zassert_ok(update_quiesce_get(update_session, &status));
+		if (status.scan_complete) {
+			break;
+		}
+		k_sleep(K_MSEC(2));
+	}
+	zassert_true(status.scan_complete);
+	zassert_equal(status.scan_error, -ENODEV);
+	zassert_false(status.records_present);
+	memcpy(request + 1U, update_session, sizeof(update_session));
+	zassert_ok(update_quiesce_handle(request, sizeof(request), response));
+	zassert_true(ifl_update_quiesce_response_valid(request[0], response, sizeof(response)));
+	zassert_true((response[5] & IFL_UPDATE_QUIESCE_SCAN_COMPLETE) != 0);
+	zassert_equal((int32_t)sys_get_le32(response + 6U), -ENODEV);
+	zassert_ok(update_quiesce_release(update_session));
+	zassert_ok(fs_mount(&mount_point));
 }
 
 ZTEST(record_store, test_acquisition_streams_exact_pcm_and_retains_failed_record)
@@ -398,6 +499,172 @@ ZTEST(record_store, test_acquisition_streams_exact_pcm_and_retains_failed_record
 	zassert_equal(position, RECORD_STORE_HEADER_SIZE + metadata.audio_bytes +
 				RECORD_STORE_FOOTER_SIZE);
 	zassert_ok(record_store_reader_close(&reader));
+}
+
+ZTEST(record_store, test_graceful_pause_finishes_capture_and_blocks_new_capture)
+{
+	struct record_metadata metadata = {0};
+	struct record_metadata saved;
+
+	pause_after = 2;
+	zassert_ok(acquisition_capture(RECORD_STORE_VERIFICATION, 123456, 1, &metadata));
+	zassert_equal(audio_reads, 32);
+	zassert_true(acquisition_is_paused());
+	zassert_true(acquisition_is_quiescent());
+	zassert_ok(record_store_validate(RECORD_STORE_VERIFICATION, metadata.id, &saved));
+	zassert_equal(acquisition_capture(RECORD_STORE_VERIFICATION, 123456, 1, &saved),
+		      -EAGAIN);
+	zassert_ok(record_store_verification_remove(metadata.id));
+	pause_after = 0;
+	acquisition_resume();
+	zassert_false(acquisition_is_quiescent());
+	zassert_ok(acquisition_capture(RECORD_STORE_VERIFICATION, 123456, 1, &metadata));
+	zassert_ok(record_store_verification_remove(metadata.id));
+}
+
+ZTEST(record_store, test_update_pause_owner_and_quiescence)
+{
+	const uint8_t other[FW_RECEIVER_ID_SIZE] = {2};
+	struct update_quiesce_status status;
+	struct record_metadata metadata = {0};
+
+	pause_after = 2;
+	pause_for_update = true;
+	zassert_ok(acquisition_capture(RECORD_STORE_VERIFICATION, 123456, 1, &metadata));
+	zassert_ok(update_quiesce_get(update_session, &status));
+	zassert_true(status.quiescent);
+	zassert_false(status.fatal_stop);
+	zassert_equal(acquisition_capture(RECORD_STORE_VERIFICATION, 123456, 1, &metadata),
+		      -EAGAIN);
+	zassert_equal(update_quiesce_acquire(other, UPDATE_QUIESCE_MIN_LEASE_MS), -EBUSY);
+	zassert_equal(update_quiesce_release(other), -ESTALE);
+	zassert_ok(update_quiesce_acquire(update_session, UPDATE_QUIESCE_MAX_LEASE_MS));
+	zassert_ok(update_quiesce_release(update_session));
+	zassert_false(acquisition_is_paused());
+	zassert_equal(update_quiesce_get(update_session, &status), -ESTALE);
+	zassert_ok(record_store_verification_remove(metadata.id));
+}
+
+ZTEST(record_store, test_update_pause_expires_without_a_request)
+{
+	const uint8_t other[FW_RECEIVER_ID_SIZE] = {2};
+	const uint8_t empty[FW_RECEIVER_ID_SIZE] = {0};
+	struct update_quiesce_status status;
+
+	zassert_equal(update_quiesce_acquire(empty, UPDATE_QUIESCE_MIN_LEASE_MS), -EINVAL);
+	zassert_equal(update_quiesce_acquire(update_session, UPDATE_QUIESCE_MIN_LEASE_MS - 1),
+		      -EINVAL);
+	zassert_equal(update_quiesce_acquire(update_session, UPDATE_QUIESCE_MAX_LEASE_MS + 1),
+		      -EINVAL);
+	zassert_ok(update_quiesce_acquire(update_session, UPDATE_QUIESCE_MIN_LEASE_MS));
+	zassert_true(acquisition_is_paused());
+	k_sleep(K_MSEC(600));
+	zassert_ok(update_quiesce_acquire(update_session, UPDATE_QUIESCE_MIN_LEASE_MS));
+	k_sleep(K_MSEC(600));
+	zassert_true(acquisition_is_paused());
+	k_sleep(K_MSEC(500));
+	zassert_false(acquisition_is_paused());
+	zassert_equal(update_quiesce_get(update_session, &status), -ESTALE);
+	zassert_ok(update_quiesce_acquire(other, UPDATE_QUIESCE_MIN_LEASE_MS));
+	zassert_equal(update_quiesce_release(update_session), -ESTALE);
+	zassert_ok(update_quiesce_release(other));
+}
+
+static int reboot_during_scan(uint32_t id, int result, const struct record_metadata *metadata,
+			      void *user_data)
+{
+	ARG_UNUSED(id);
+	ARG_UNUSED(result);
+	ARG_UNUSED(metadata);
+	ARG_UNUSED(user_data);
+	zassert_equal(record_store_reboot_lock(), -EBUSY);
+	return 0;
+}
+
+ZTEST(record_store, test_update_pause_protocol)
+{
+	const size_t header = 1U + FW_RECEIVER_ID_SIZE;
+	uint8_t request[1U + FW_RECEIVER_ID_SIZE + 4U] = {IFL_UPDATE_QUIESCE_ACQUIRE};
+	uint8_t response[IFL_UPDATE_QUIESCE_RESPONSE_SIZE];
+	struct record_metadata metadata = {
+		.id = 42, .sample_rate_hz = 48000, .utc_ms = 123456, .audio_bytes = 4,
+	};
+	struct record_writer writer;
+	uint8_t audio[] = {1, 2, 3, 4};
+	struct update_quiesce_status status;
+
+	zassert_ok(record_store_begin(&writer, RECORD_STORE_PRODUCT, &metadata));
+	zassert_ok(record_store_append(&writer, audio, sizeof(audio)));
+	zassert_ok(record_store_finish(&writer));
+	zassert_ok(record_store_scan(RECORD_STORE_PRODUCT, reboot_during_scan, NULL));
+	{
+		struct record_reader reader;
+		struct record_metadata actual;
+
+		zassert_ok(record_store_reader_open(&reader, RECORD_STORE_PRODUCT, metadata.id,
+						    &actual));
+		zassert_equal(record_store_reboot_lock(), -EBUSY);
+		zassert_ok(record_store_reader_close(&reader));
+	}
+	memcpy(request + 1U, update_session, sizeof(update_session));
+	sys_put_le32(UPDATE_QUIESCE_MAX_LEASE_MS, request + header);
+	zassert_equal(update_quiesce_handle(request, sizeof(request) - 1, response), -EINVAL);
+	zassert_ok(update_quiesce_handle(request, sizeof(request), response));
+	zassert_true(ifl_update_quiesce_response_valid(request[0], response, sizeof(response)));
+	zassert_equal((int32_t)sys_get_le32(response + 1U), 0);
+	zassert_equal(response[5], IFL_UPDATE_QUIESCE_QUIESCENT);
+	request[0] = IFL_UPDATE_QUIESCE_STATUS;
+	request[1] = 2;
+	zassert_ok(update_quiesce_handle(request, header, response));
+	zassert_equal((int32_t)sys_get_le32(response + 1U), -ESTALE);
+	zassert_equal(response[5], 0);
+	response[5] = IFL_UPDATE_QUIESCE_QUIESCENT;
+	zassert_false(ifl_update_quiesce_response_valid(request[0], response, sizeof(response)));
+	request[0] = IFL_UPDATE_QUIESCE_RELEASE;
+	request[1] = update_session[0];
+	zassert_ok(update_quiesce_handle(request, header, response));
+	zassert_ok((int32_t)sys_get_le32(response + 1U));
+	zassert_false(acquisition_is_paused());
+
+	zassert_ok(update_quiesce_acquire(update_session, UPDATE_QUIESCE_MAX_LEASE_MS));
+	request[0] = IFL_UPDATE_QUIESCE_SCAN;
+	zassert_ok(update_quiesce_handle(request, header, response));
+	zassert_ok((int32_t)sys_get_le32(response + 1U));
+	for (int i = 0; i < 500; ++i) {
+		zassert_ok(update_quiesce_get(update_session, &status));
+		if (status.scan_complete) {
+			break;
+		}
+		k_sleep(K_MSEC(2));
+	}
+	zassert_true(status.scan_complete);
+	zassert_ok(status.scan_error);
+	zassert_true(status.records_present);
+	zassert_equal(fw_receiver_reboot_guard(update_session), -EAGAIN);
+	zassert_ok(record_delivery_process_pending());
+	zassert_ok(update_quiesce_scan(update_session));
+	for (int i = 0; i < 500; ++i) {
+		zassert_ok(update_quiesce_get(update_session, &status));
+		if (status.scan_complete) {
+			break;
+		}
+		k_sleep(K_MSEC(2));
+	}
+	zassert_true(status.scan_complete);
+	zassert_ok(status.scan_error);
+	zassert_false(status.records_present);
+	zassert_equal(fw_receiver_reboot_guard((const uint8_t[FW_RECEIVER_ID_SIZE]){2}), -ESTALE);
+	metadata.id = 43;
+	zassert_ok(record_store_begin(&writer, RECORD_STORE_VERIFICATION, &metadata));
+	zassert_equal(fw_receiver_reboot_guard(update_session), -EBUSY);
+	zassert_ok(record_store_abort(&writer));
+	zassert_ok(record_store_verification_remove(metadata.id));
+	zassert_ok(fw_receiver_reboot_guard(update_session));
+	record_store_reboot_unlock();
+	/* The successful guard also holds the pause lease until reboot. */
+	extern struct k_mutex quiesce_mutex;
+	zassert_ok(k_mutex_unlock(&quiesce_mutex));
+	zassert_ok(update_quiesce_release(update_session));
 }
 
 ZTEST(record_store, test_simulated_delivery_retries_without_removing_record)
@@ -769,6 +1036,10 @@ ZTEST(record_store, test_y_stop_during_acquisition_retains_incomplete_record)
 	zassert_equal(metadata.id, 777);
 	zassert_ok(record_store_scan(RECORD_STORE_PRODUCT, count_invalid, &invalid));
 	zassert_equal(invalid, 1);
+	acquisition_pause();
+	acquisition_resume();
+	zassert_ok(update_quiesce_acquire(update_session, UPDATE_QUIESCE_MIN_LEASE_MS));
+	zassert_ok(update_quiesce_release(update_session));
 	zassert_equal(acquisition_capture(RECORD_STORE_PRODUCT, 123456, 1, &metadata), -ECANCELED);
 }
 

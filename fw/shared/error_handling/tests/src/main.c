@@ -8,6 +8,9 @@
 #include <errno.h>
 #include <string.h>
 #include <zephyr/kernel.h>
+#include <zephyr/logging/log_backend.h>
+#include <zephyr/logging/log_ctrl.h>
+#include <zephyr/logging/log_output.h>
 #include <zephyr/sys/atomic.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/crc.h>
@@ -38,6 +41,49 @@ K_SEM_DEFINE(diagnostic_published, 0, 1);
 K_SEM_DEFINE(notify_paused, 0, 1);
 K_SEM_DEFINE(notify_resume, 0, 1);
 K_SEM_DEFINE(real_published, 0, 1);
+K_SEM_DEFINE(nonfatal_logged, 0, 1);
+
+static char nonfatal_log[128];
+static size_t nonfatal_log_length;
+static uint32_t nonfatal_log_level;
+static uint8_t log_buffer[128];
+
+/** @brief Collect the formatted log output for the nonfatal-error test. */
+static int capture_log_output(uint8_t *data, size_t length, void *ctx)
+{
+	size_t remaining = sizeof(nonfatal_log) - 1U - nonfatal_log_length;
+	size_t count = MIN(length, remaining);
+
+	ARG_UNUSED(ctx);
+	memcpy(nonfatal_log + nonfatal_log_length, data, count);
+	nonfatal_log_length += count;
+	nonfatal_log[nonfatal_log_length] = '\0';
+	return (int)length;
+}
+
+LOG_OUTPUT_DEFINE(nonfatal_log_output, capture_log_output, log_buffer, sizeof(log_buffer));
+
+/** @brief Capture logs from the shared Error Handling Thread. */
+static void capture_log(const struct log_backend *const backend, union log_msg_generic *message)
+{
+	struct log_msg *msg = &message->log;
+	const char *source = log_source_name_get(log_msg_get_domain(msg),
+						 log_msg_get_source_id(msg));
+
+	ARG_UNUSED(backend);
+	if (source == NULL || strcmp(source, "easnfw_error_handling") != 0) {
+		return;
+	}
+	nonfatal_log_level = log_msg_get_level(msg);
+	log_output_msg_process(&nonfatal_log_output, msg, 0);
+	k_sem_give(&nonfatal_logged);
+}
+
+static const struct log_backend_api capture_log_api = {
+	.process = capture_log,
+};
+
+LOG_BACKEND_DEFINE(nonfatal_log_backend, capture_log_api, false);
 
 void diagnostic_context_get(struct diagnostic_context *context)
 {
@@ -451,6 +497,24 @@ ZTEST(error_handling, test_y_verification_worker_and_real_fatal_precedence)
 	atomic_clear(&error_handling_first_fatal);
 	atomic_clear(&error_handling_verification_state);
 	atomic_clear(&stop_calls);
+}
+
+ZTEST(error_handling, test_yx_nonfatal_error_is_logged)
+{
+	char expected[48];
+	int err = error_handling_init();
+
+	zassert_true(err == 0 || err == -EALREADY);
+	k_sem_reset(&nonfatal_logged);
+	nonfatal_log_length = 0;
+	nonfatal_log[0] = '\0';
+	log_backend_enable(&nonfatal_log_backend, NULL, LOG_LEVEL_DBG);
+	zassert_ok(error_handling_report(ERR_IFL_RX_FRAME_INVALID));
+	zassert_ok(k_sem_take(&nonfatal_logged, K_SECONDS(2)));
+	log_backend_disable(&nonfatal_log_backend);
+	snprintk(expected, sizeof(expected), "EASNFW error: %d", ERR_IFL_RX_FRAME_INVALID);
+	zassert_equal(nonfatal_log_level, LOG_LEVEL_ERR);
+	zassert_not_null(strstr(nonfatal_log, expected), "Unexpected log: %s", nonfatal_log);
 }
 
 ZTEST(error_handling, test_yz_real_fatal_during_verification_processing)

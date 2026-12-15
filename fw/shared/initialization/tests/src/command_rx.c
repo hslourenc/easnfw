@@ -28,6 +28,12 @@ static uint8_t decoded[IFL_MAX_DECODED_FRAME_SIZE];
 static bool override_connectivity;
 static bool mock_online;
 
+void test_override_cloud_connectivity(bool enabled, bool online)
+{
+	override_connectivity = enabled;
+	mock_online = online;
+}
+
 int __real_cloud_connectivity_get(struct cloud_connectivity_status *status);
 
 int __wrap_cloud_connectivity_get(struct cloud_connectivity_status *status)

@@ -13,7 +13,7 @@
  * @param length Payload length, no larger than one simulated block.
  * @return 0 only after simulated acknowledgment, otherwise a negative error.
  */
-int cloud_mock_payload_send(const uint8_t id[MOCK_DELIVERY_ID_SIZE],
+int cloud_backend_payload_send(const uint8_t id[MOCK_DELIVERY_ID_SIZE],
 			    const uint8_t *payload, size_t length);
 
 #endif

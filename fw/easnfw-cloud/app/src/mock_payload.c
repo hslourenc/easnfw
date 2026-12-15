@@ -5,7 +5,7 @@
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/crc.h>
 
-int cloud_mock_payload_send(const uint8_t id[MOCK_DELIVERY_ID_SIZE],
+int cloud_backend_payload_send(const uint8_t id[MOCK_DELIVERY_ID_SIZE],
 			    const uint8_t *payload, size_t length)
 {
 	const size_t header = 1U + MOCK_DELIVERY_ID_SIZE;
@@ -21,7 +21,7 @@ int cloud_mock_payload_send(const uint8_t id[MOCK_DELIVERY_ID_SIZE],
 	memcpy(request + 1, id, MOCK_DELIVERY_ID_SIZE);
 	sys_put_le32((uint32_t)length, request + header);
 	sys_put_le32(crc32_ieee(payload, length), request + header + 4U);
-	err = cloud_mock_delivery_request(request, header + 8U, response);
+	err = cloud_backend_delivery_request(request, header + 8U, response);
 	if (err != 0) {
 		return err;
 	}
@@ -34,7 +34,7 @@ int cloud_mock_payload_send(const uint8_t id[MOCK_DELIVERY_ID_SIZE],
 		request[0] = MOCK_DELIVERY_APPEND;
 		sys_put_le32(offset, request + header);
 		memcpy(request + header + 4U, payload + offset, length - offset);
-		err = cloud_mock_delivery_request(request, header + 4U + length - offset, response);
+		err = cloud_backend_delivery_request(request, header + 4U + length - offset, response);
 		if (err != 0) {
 			return err;
 		}
@@ -45,7 +45,7 @@ int cloud_mock_payload_send(const uint8_t id[MOCK_DELIVERY_ID_SIZE],
 	}
 	if (response[5] == 0) {
 		request[0] = MOCK_DELIVERY_FINISH;
-		err = cloud_mock_delivery_request(request, header, response);
+		err = cloud_backend_delivery_request(request, header, response);
 		if (err != 0) {
 			return err;
 		}

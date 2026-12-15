@@ -17,6 +17,9 @@ LOG_MODULE_REGISTER(easnfw_acquisition, LOG_LEVEL_INF);
 
 K_MUTEX_DEFINE(acquisition_mutex);
 static atomic_t stop_requested;
+static struct k_spinlock pause_lock;
+static bool paused;
+static bool capturing;
 static int16_t audio_block[CONFIG_EASNFW_AUDIO_SAMPLES_PER_BLOCK];
 
 void acquisition_stop(void)
@@ -27,6 +30,40 @@ void acquisition_stop(void)
 bool acquisition_is_stopped(void)
 {
 	return atomic_get(&stop_requested) != 0;
+}
+
+void acquisition_pause(void)
+{
+	k_spinlock_key_t key = k_spin_lock(&pause_lock);
+
+	paused = true;
+	k_spin_unlock(&pause_lock, key);
+}
+
+void acquisition_resume(void)
+{
+	k_spinlock_key_t key = k_spin_lock(&pause_lock);
+
+	paused = false;
+	k_spin_unlock(&pause_lock, key);
+}
+
+bool acquisition_is_paused(void)
+{
+	k_spinlock_key_t key = k_spin_lock(&pause_lock);
+	bool result = paused;
+
+	k_spin_unlock(&pause_lock, key);
+	return result;
+}
+
+bool acquisition_is_quiescent(void)
+{
+	k_spinlock_key_t key = k_spin_lock(&pause_lock);
+	bool result = paused && !capturing;
+
+	k_spin_unlock(&pause_lock, key);
+	return result;
 }
 
 int acquisition_capture(enum record_store_area area, uint64_t utc_ms,
@@ -42,6 +79,7 @@ int acquisition_capture(enum record_store_area area, uint64_t utc_ms,
 	uint32_t remaining;
 	bool writer_open = false;
 	bool audio_running = false;
+	k_spinlock_key_t key;
 	int err;
 	int cleanup_err;
 
@@ -56,6 +94,14 @@ int acquisition_capture(enum record_store_area area, uint64_t utc_ms,
 		err = -ECANCELED;
 		goto out;
 	}
+	key = k_spin_lock(&pause_lock);
+	if (paused) {
+		k_spin_unlock(&pause_lock, key);
+		err = -EAGAIN;
+		goto out;
+	}
+	capturing = true;
+	k_spin_unlock(&pause_lock, key);
 	err = sensors_environment_read(&record.environment);
 	if (err != 0) {
 		goto out;
@@ -147,6 +193,9 @@ cleanup:
 		}
 	}
 out:
+	key = k_spin_lock(&pause_lock);
+	capturing = false;
+	k_spin_unlock(&pause_lock, key);
 	k_mutex_unlock(&acquisition_mutex);
 	return err;
 }

@@ -5,8 +5,14 @@ project(record_store_test)
 target_include_directories(app PRIVATE ../../include ../../../../shared
 	../../../../easnfw-cloud/app/src)
 target_sources(app PRIVATE src/main.c ../../src/record_store.c ../../src/acquisition.c
+	../../src/update_quiesce.c
 	../../src/record_delivery.c ../../src/mock_delivery_client.c ../../src/power_on.c
+	../../src/backend_unavailable.c
 	../../src/periodic_acquisition.c
 	../../../../shared/initialization/power_on_payload.c
-	../../../../easnfw-cloud/app/src/mock_delivery.c)
-target_link_options(app PUBLIC -Wl,--wrap=fs_write -Wl,--wrap=fs_close)
+	../../../../easnfw-cloud/app/src/mock_delivery.c
+	../../../../easnfw-cloud/app/src/backend_unavailable.c)
+set_source_files_properties(../../src/backend_unavailable.c PROPERTIES
+	COMPILE_DEFINITIONS "backend_delivery_client_request=unavailable_delivery_client_request")
+target_link_options(app PUBLIC -Wl,--wrap=fs_write -Wl,--wrap=fs_close
+	-Wl,--wrap=backend_delivery_client_request)

@@ -13,6 +13,8 @@ BOARD = "nrf5340_audio_dk/nrf5340/cpuapp"
 CLOUD_APP = REPO / "fw/easnfw-cloud/app"
 CLOUD_BUILD = CLI_DIR / "build/cloud"
 CLOUD_BOARD = "nrf9151dk/nrf9151/ns"
+AUTOMATIC_SENSOR_BUILD = CLI_DIR / "build/automatic-sensor"
+AUTOMATIC_CLOUD_BUILD = CLI_DIR / "build/automatic-cloud"
 
 
 def workspace():
@@ -98,3 +100,42 @@ def prepare_cloud(device_id, log_dir=None):
          log_path=log_dir / "common-build.log" if log_dir else None,
          description=f"Building EASNFW-CLOUD verification image for {CLOUD_BOARD} in {CLOUD_BUILD}")
     flash_cloud(device_id, log_path=log_dir / "common-flash.log" if log_dir else None)
+
+
+def prepare_automatic(sensor_id, cloud_id, log_dir, before_flash):
+    """Build and flash both experimental update images and retain official builds."""
+    if not sensor_id or not cloud_id or sensor_id == cloud_id:
+        raise ValueError("distinct EASNFW-SENSOR and EASNFW-CLOUD device IDs are required")
+    for component, board, app, build in (
+            ("SENSOR", BOARD, APP, BUILD), ("CLOUD", CLOUD_BOARD, CLOUD_APP, CLOUD_BUILD)):
+        west("build", "--sysbuild", "--pristine", "-b", board, app, "-d", build,
+             "--", "-DEXTRA_CONF_FILE=verif.conf",
+             log_path=log_dir / f"official-{component.lower()}-build.log",
+             description=f"Building retained EASNFW-{component} verification image")
+    config = CLI_DIR / "build/automatic-cloud.conf"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("CONFIG_EASNFW_AUTOMATIC_UPDATE_COORDINATOR=y\n"
+                      "CONFIG_EASNFW_EXPERIMENTAL_UPDATE_ACTIVATION=y\n", encoding="ascii")
+    for component, board, app, build, baseline, conf in (
+            ("SENSOR", BOARD, APP, AUTOMATIC_SENSOR_BUILD, BUILD, "verif.conf"),
+            ("CLOUD", CLOUD_BOARD, CLOUD_APP, AUTOMATIC_CLOUD_BUILD, CLOUD_BUILD,
+             f"verif.conf;{config}")):
+        baseline_config = (baseline / "app/zephyr/.config").read_text()
+        key = re.search(r'^CONFIG_MCUBOOT_SIGNATURE_KEY_FILE="([^"]+)"',
+                        baseline_config, re.MULTILINE)
+        if not key or not Path(key.group(1)).is_file():
+            raise RuntimeError(f"cannot determine EASNFW-{component} baseline signing key")
+        west("build", "--sysbuild", "--pristine", "-b", board, app, "-d", build,
+             "--", f"-DEXTRA_CONF_FILE={conf}",
+             f'-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE="{key.group(1)}"',
+             "-DSB_CONFIG_EASNFW_TRIAL_WATCHDOG=y",
+             "-DSB_CONFIG_EASNFW_TRIAL_WATCHDOG_TIMEOUT_MS=30000",
+             log_path=log_dir / f"automatic-{component.lower()}-build.log",
+             description=f"Building experimental EASNFW-{component} update image")
+    before_flash()
+    for component, build, device in (
+            ("SENSOR", AUTOMATIC_SENSOR_BUILD, sensor_id),
+            ("CLOUD", AUTOMATIC_CLOUD_BUILD, cloud_id)):
+        west("flash", "-d", build, "--no-rebuild", "--dev-id", device,
+             log_path=log_dir / f"automatic-{component.lower()}-flash.log",
+             description=f"Flashing experimental EASNFW-{component} update image")

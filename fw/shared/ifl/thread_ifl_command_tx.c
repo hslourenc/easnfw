@@ -2,6 +2,8 @@
 #include "ifl_tx_internal.h"
 #include "ifl_uart.h"
 #include "mock_delivery_protocol.h"
+#include "update_quiesce_protocol.h"
+#include "fw_upgrade/receiver_protocol.h"
 
 #include "error_handling/error_handling.h"
 #include "error_handling/diagnostic_store.h"
@@ -118,6 +120,16 @@ static bool wait_response(struct ifl_tx_record *record,
 				reply.payload_len == MOCK_DELIVERY_RESPONSE_SIZE &&
 				reply.payload[0] == record->payload[0] && reply.payload[5] <= 1U;
 		}
+		if (record->params.command == IFL_CMD_FW_RECEIVER) {
+			valid = record->params.payload_len >= 1U &&
+				fw_receiver_protocol_response_valid(record->payload[0], reply.payload,
+								    reply.payload_len);
+		}
+		if (record->params.command == IFL_CMD_UPDATE_QUIESCE) {
+			valid = record->params.payload_len >= 1U &&
+				ifl_update_quiesce_response_valid(record->payload[0], reply.payload,
+								  reply.payload_len);
+		}
 #ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
 		if (record->params.command == IFL_CMD_VERIFICATION &&
 		    record->params.payload_len != 0) {
@@ -177,7 +189,9 @@ static void transmit(struct ifl_tx_record *record)
 		     record->params.command == IFL_CMD_STOP_ACQUISITION ||
 		     record->params.command == IFL_CMD_DIAGNOSTIC_CONTEXT ||
 		     record->params.command == IFL_CMD_DIAGNOSTIC_PUBLISH ||
-		     record->params.command == IFL_CMD_MOCK_DELIVERY
+		     record->params.command == IFL_CMD_MOCK_DELIVERY ||
+		     record->params.command == IFL_CMD_FW_RECEIVER ||
+		     record->params.command == IFL_CMD_UPDATE_QUIESCE
 #ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
 		     || record->params.command == IFL_CMD_VERIFICATION
 #endif

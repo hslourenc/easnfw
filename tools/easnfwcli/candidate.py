@@ -26,7 +26,7 @@ def _copy_sources(root, component="sensor"):
 
 
 def prepare(kind, output, candidate_version, custom_image=False, log_dir=None, *,
-            component="sensor"):
+            component="sensor", automatic=False):
     if component not in ("sensor", "cloud"):
         raise ValueError(f"unknown firmware component: {component}")
     if custom_image:
@@ -58,15 +58,24 @@ def prepare(kind, output, candidate_version, custom_image=False, log_dir=None, *
         source = _copy_sources(root, component)
         build = root / "build"
         conf = "verif.conf"
+        if automatic and component == "cloud":
+            (source / "automatic-update.conf").write_text(
+                "CONFIG_EASNFW_AUTOMATIC_UPDATE_COORDINATOR=y\n"
+                "CONFIG_EASNFW_EXPERIMENTAL_UPDATE_ACTIVATION=y\n", encoding="ascii")
+            conf += ";automatic-update.conf"
         if kind == "startup-failure":
             symbol = ("EASNFW_VERIF_FAIL_READINESS_START" if component == "sensor"
                       else "EASNFW_VERIF_FAIL_MODEM_INIT")
             (source / "startup-failure.conf").write_text(f"CONFIG_{symbol}=y\n",
                                                          encoding="ascii")
             conf += ";startup-failure.conf"
+        sysbuild_options = [f"-DEXTRA_CONF_FILE={conf}",
+                            f'-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE="{key.group(1)}"']
+        if automatic:
+            sysbuild_options += ["-DSB_CONFIG_EASNFW_TRIAL_WATCHDOG=y",
+                                 "-DSB_CONFIG_EASNFW_TRIAL_WATCHDOG_TIMEOUT_MS=30000"]
         common_prepare.west("build", "--sysbuild", "--pristine", "-b", board,
-                            source, "-d", build, "--", f"-DEXTRA_CONF_FILE={conf}",
-                            f'-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE="{key.group(1)}"',
+                            source, "-d", build, "--", *sysbuild_options,
                             log_path=log_dir / "candidate-build.log" if log_dir else None,
                             description=f"Building EASNFW-{component.upper()} candidate for {output.name}")
         signed = build / "app/zephyr/zephyr.signed.bin"

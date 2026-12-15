@@ -31,6 +31,7 @@ extern bool cloud_startup_test;
 extern int cloud_startup_init_result;
 extern atomic_t test_confirmation_calls;
 extern atomic_t test_confirmation_result;
+extern atomic_t test_watchdog_result;
 
 void sensor_diagnostic_context_get(struct diagnostic_context *context);
 void test_set_fatal_latched(bool latched);
@@ -154,6 +155,10 @@ ZTEST(sensor_startup, test_storage_mount_and_error_reporting)
 	zassert_equal(sensor_app_main(), -EIO);
 	zassert_equal(atomic_get(&test_confirmation_calls), 1);
 	test_set_fatal_query_error(0);
+	atomic_set(&test_watchdog_result, -EINVAL);
+	zassert_equal(sensor_app_main(), -EINVAL);
+	zassert_equal(atomic_get(&test_confirmation_calls), 1);
+	atomic_clear(&test_watchdog_result);
 	atomic_set(&test_confirmation_result, -EIO);
 	zassert_equal(sensor_app_main(), -EIO);
 	zassert_equal(atomic_get(&test_confirmation_calls), 2);

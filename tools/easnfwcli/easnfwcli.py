@@ -18,6 +18,7 @@ from pathlib import Path
 import serial
 from serial.tools import list_ports
 
+import automatic_update_cases
 import common_post
 import common_prepare
 import candidate
@@ -235,6 +236,8 @@ def run_case(shell: Shell, case: str, image: bytes, candidate_version: str) -> N
 
 
 def run_single(args, command, parent=None):
+    if args.case in automatic_update_cases.CASES:
+        return run_automatic_single(args, command, parent)
     if args.case in (*verification_cases.CASES, verification_cases.FAULT_CASE):
         return run_verification_single(args, command, parent)
     image_path = args.image or Path(__file__).parent / "build/candidates" / f"{args.case}.bin"
@@ -400,6 +403,133 @@ def run_single(args, command, parent=None):
             for path in logs:
                 print(f"  {path}", flush=True)
     return result, run_dir, report
+
+
+def run_automatic_single(args, command, parent=None):
+    report = {
+        "command": shlex.join(command), "case": args.case, "result": "not_run",
+        "overall_result": "in_progress", "error": None, "case_error": None,
+        "post_error": None, "common_preparation": "not_run",
+        "case_preparation": "not_run", "post_execution": "not_run",
+    }
+    run_dir = None
+    touched = False
+    case_error = None
+    try:
+        parent = Path(parent) if parent is not None else RUNS
+        parent.mkdir(parents=True, exist_ok=True)
+        timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        run_dir = Path(tempfile.mkdtemp(prefix=f"{timestamp}-{args.case}-", dir=parent))
+        print(f"Run output: {run_dir}", flush=True)
+        if args.timeout <= 0 or args.readiness_timeout <= 0:
+            raise ValueError("timeouts must be positive")
+        if args.common_prep or not args.skip_post:
+            if not args.device_id or not args.cloud_device_id or args.device_id == args.cloud_device_id:
+                raise ValueError("distinct device IDs are required for preparation or restoration")
+        if not args.common_prep and not args.skip_post:
+            common_prepare.baseline_version()
+            common_prepare.baseline_cloud_version()
+        port_name = select_port(args.port)
+        with (run_dir / "easnfw-sensor.log").open("wb") as transcript:
+            try:
+                if args.common_prep:
+                    def mark_touched():
+                        nonlocal touched
+                        touched = True
+
+                    report["common_preparation"] = "failed"
+                    common_prepare.prepare_automatic(args.device_id, args.cloud_device_id, run_dir,
+                                                     mark_touched)
+                    report["common_preparation"] = "passed"
+                image_path = args.image or Path(__file__).parent / "build/candidates" / f"{args.case}.bin"
+                index = automatic_update_cases.CASES.index(args.case)
+                target = "sensor" if index < 4 else "cloud"
+                if not args.skip_case_prep:
+                    report["case_preparation"] = "failed"
+                    candidate.prepare("startup-failure" if index % 4 == 2 else "valid",
+                                      image_path, args.candidate_version, args.image is not None,
+                                      log_dir=run_dir, component=target, automatic=True)
+                    report["case_preparation"] = "passed"
+                image = image_path.read_bytes()
+                with serial.Serial(port_name, 115200, timeout=0.1) as port:
+                    shell = Shell(port, args.timeout, transcript)
+                    shell.sync()
+                    touched = True
+                    report["result"] = "failed"
+                    automatic_update_cases.run(shell, args.case, image, args.candidate_version,
+                                               args.readiness_timeout)
+                    report["result"] = "passed"
+            except (OSError, ValueError, RuntimeError, TimeoutError,
+                    subprocess.CalledProcessError) as exc:
+                case_error = exc
+                report["case_error"] = str(exc)
+            finally:
+                if touched:
+                    try:
+                        with serial.Serial(port_name, 115200, timeout=0.1) as port:
+                            shell = Shell(port, args.timeout, transcript)
+                            shell.sync()
+                            for target in ("sensor", "cloud"):
+                                version = shell.version(target)
+                                print(f"Running EASNFW-{target.upper()} version: {version}")
+                                if version.partition("-")[2] != "official":
+                                    print("WARNING: running image is likely a test image",
+                                          file=sys.stderr)
+                    except (OSError, ValueError, RuntimeError, TimeoutError) as exc:
+                        print(f"WARNING: could not read versions after the case: {exc}",
+                              file=sys.stderr)
+                if touched and not args.skip_post:
+                    report["post_execution"] = "failed"
+                    errors = []
+                    for target, flash, device in (
+                            ("cloud", common_prepare.flash_cloud, args.cloud_device_id),
+                            ("sensor", common_prepare.flash, args.device_id)):
+                        try:
+                            flash(device, log_path=run_dir / f"restore-{target}.log")
+                        except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
+                            errors.append(f"{target} restoration failed: {exc}")
+                    if not errors:
+                        try:
+                            with serial.Serial(port_name, 115200, timeout=0.1) as port:
+                                shell = Shell(port, args.timeout, transcript)
+                                shell.sync()
+                                for target, expected in (
+                                        ("sensor", common_prepare.baseline_version()),
+                                        ("cloud", common_prepare.baseline_cloud_version())):
+                                    actual = shell.version(target)
+                                    if actual != expected:
+                                        raise RuntimeError(f"{target}: expected {expected}, got {actual}")
+                        except (OSError, ValueError, RuntimeError, TimeoutError) as exc:
+                            errors.append(f"restoration verification failed: {exc}")
+                    if errors:
+                        report["post_error"] = "; ".join(errors)
+                        print(f"ERROR: {report['post_error']}", file=sys.stderr)
+                    else:
+                        report["post_execution"] = "passed"
+            if case_error is not None:
+                raise RuntimeError(f"case failed: {case_error}") from case_error
+            if report["post_error"]:
+                raise RuntimeError(report["post_error"])
+            report["overall_result"] = "passed"
+            print(f"PASS {args.case}", flush=True)
+    except (OSError, ValueError, RuntimeError, TimeoutError, serial.SerialException,
+            subprocess.CalledProcessError) as exc:
+        report["overall_result"] = "failed"
+        report["error"] = str(exc)
+        print(f"ERROR: {exc}", file=sys.stderr)
+    except KeyboardInterrupt:
+        report["overall_result"] = "interrupted"
+        report["error"] = "interrupted"
+        print("ERROR: interrupted", file=sys.stderr)
+    if run_dir is not None:
+        try:
+            (run_dir / "result.json").write_text(json.dumps(report, indent=2) + "\n",
+                                                  encoding="utf-8")
+        except OSError as exc:
+            report["overall_result"] = "failed"
+            report["error"] = f"cannot save run output: {exc}"
+            print(f"ERROR: {report['error']}", file=sys.stderr)
+    return {"passed": 0, "interrupted": 130}.get(report["overall_result"], 1), run_dir, report
 
 
 def run_verification_single(args, command, parent=None):
@@ -581,6 +711,7 @@ def run_all(args, command):
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case", choices=(*CASES, *CLOUD_CASES, *CONFIRMATION_CASES,
+                                        *automatic_update_cases.CASES,
                                         *verification_cases.CASES,
                                         verification_cases.FAULT_CASE,
                                         "all", "all-cloud", "all-requirements"),
@@ -598,17 +729,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--skip-case-prep", action="store_true",
                         help="use an existing candidate image")
     parser.add_argument("--skip-post", action="store_true",
-                        help="skip the post-case version check and restoration")
+                        help="skip post-execution restoration and checks")
     args = parser.parse_args(argv)
     if args.image is not None or args.candidate_version is not None:
         if args.case in ("all", "all-cloud", "all-requirements"):
             parser.error("--image and --candidate-version cannot be used with all suites")
         if args.case in (*verification_cases.CASES, verification_cases.FAULT_CASE):
-            parser.error("--image and --candidate-version apply only to MCUboot cases")
+            parser.error("--image and --candidate-version apply only to image-update cases")
     if args.candidate_version is None:
         args.candidate_version = CANDIDATE_VERSION
     if args.timeout is None:
         args.timeout = (120 if args.case in (*CLOUD_CASES, *CONFIRMATION_CASES[2:],
+                                             *automatic_update_cases.CASES,
                                              *verification_cases.CASES,
                                              verification_cases.FAULT_CASE,
                                              "all-cloud", "all-requirements") else 30)

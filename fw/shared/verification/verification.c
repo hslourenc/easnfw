@@ -4,7 +4,10 @@
 #include "error_handling/diagnostic_store.h"
 #include "error_handling/reset_history.h"
 #include "error_handling/reset_store.h"
+#include "fw_upgrade/receiver.h"
+#include "fw_upgrade/receiver_protocol.h"
 #include "ifl/ifl_uart.h"
+#include "ifl/update_quiesce_protocol.h"
 #include "initialization/initialization.h"
 #include "nvs/nvs_store.h"
 #include "upload.h"
@@ -12,7 +15,13 @@
 #ifdef CONFIG_EASNFW_CLOUD
 #include "debug_payload.h"
 #include "fatal_peer.h"
+#include "mock_update_service.h"
 #include "power_on.h"
+#include "update_peer.h"
+#ifdef CONFIG_EASNFW_AUTOMATIC_UPDATE_COORDINATOR
+#include "update_attempt.h"
+#include "update_service.h"
+#endif
 #endif
 
 #include <errno.h>
@@ -109,6 +118,81 @@ static int get_reset_token(uint8_t *token)
 	return err;
 }
 
+#ifdef CONFIG_EASNFW_CLOUD
+/** @brief Supply one candidate to the normal bounded mock from verification builds. */
+static enum ifl_status mock_update_request(const uint8_t *request, size_t length,
+					   uint8_t *response, size_t capacity,
+					   size_t *response_len)
+{
+	const size_t header = 2U + VERIFICATION_RESET_TOKEN_SIZE;
+	struct mock_update_manifest manifest;
+	struct mock_update_status status;
+	uint8_t token[VERIFICATION_RESET_TOKEN_SIZE];
+	uint8_t operation;
+	int err = 0;
+
+	if (length < 2U) {
+		return IFL_STAT__BAD_LEN;
+	}
+	operation = request[1];
+	if ((operation == VERIFICATION_MOCK_UPDATE_STATUS && length != 2U) ||
+	    (operation == VERIFICATION_MOCK_UPDATE_OFFER && length != header + 33U) ||
+	    (operation == VERIFICATION_MOCK_UPDATE_CLEAR && length != header + 16U) ||
+	    (operation == VERIFICATION_MOCK_UPDATE_SUPPLY &&
+	     (length <= header + 20U || length > header + 20U + FW_RECEIVER_FRAGMENT_SIZE))) {
+		return IFL_STAT__BAD_LEN;
+	}
+	if (operation > VERIFICATION_MOCK_UPDATE_CLEAR) {
+		return IFL_STAT__BAD_PARAM;
+	}
+	if (response == NULL || response_len == NULL ||
+	    capacity < VERIFICATION_MOCK_UPDATE_STATUS_SIZE || get_reset_token(token) != 0) {
+		return IFL_STAT__INTERNAL_ERR;
+	}
+	if (operation != VERIFICATION_MOCK_UPDATE_STATUS &&
+	    memcmp(request + 2U, token, sizeof(token)) != 0) {
+		return IFL_STAT__BAD_PARAM;
+	}
+	switch (operation) {
+	case VERIFICATION_MOCK_UPDATE_OFFER:
+		memcpy(manifest.id, request + header, sizeof(manifest.id));
+		manifest.target = request[header + 16U];
+		manifest.version.major = request[header + 17U];
+		manifest.version.minor = request[header + 18U];
+		manifest.version.revision = sys_get_le16(request + header + 19U);
+		manifest.version.build = sys_get_le32(request + header + 21U);
+		manifest.length = sys_get_le32(request + header + 25U);
+		manifest.crc32 = sys_get_le32(request + header + 29U);
+		err = cloud_mock_update_offer(&manifest);
+		break;
+	case VERIFICATION_MOCK_UPDATE_SUPPLY:
+		err = cloud_mock_update_supply(request + header,
+					       sys_get_le32(request + header + 16U),
+					       request + header + 20U, length - header - 20U);
+		break;
+	case VERIFICATION_MOCK_UPDATE_CLEAR:
+		err = cloud_update_source_clear(request + header);
+		break;
+	default:
+		break;
+	}
+	if (cloud_update_source_status(&status) != 0) {
+		return IFL_STAT__INTERNAL_ERR;
+	}
+	response[0] = VERIFICATION_MOCK_UPDATE;
+	response[1] = operation;
+	response[2] = status.active;
+	response[3] = status.complete;
+	memcpy(response + 4U, status.manifest.id, FW_RECEIVER_ID_SIZE);
+	sys_put_le32(status.offset, response + 20U);
+	sys_put_le16((uint16_t)status.block_length, response + 24U);
+	sys_put_le32((uint32_t)err, response + 26U);
+	memcpy(response + 30U, token, sizeof(token));
+	*response_len = VERIFICATION_MOCK_UPDATE_STATUS_SIZE;
+	return IFL_STAT__OK;
+}
+#endif
+
 enum ifl_status verification_handle_request(const uint8_t *request, size_t request_len,
 					    uint8_t *response, size_t capacity,
 					    size_t *response_len)
@@ -123,6 +207,77 @@ enum ifl_status verification_handle_request(const uint8_t *request, size_t reque
 		return IFL_STAT__BAD_LEN;
 	}
 #ifdef CONFIG_EASNFW_CLOUD
+	if (request[0] == VERIFICATION_MOCK_UPDATE) {
+		return mock_update_request(request, request_len, response, capacity, response_len);
+	}
+	if (request[0] == VERIFICATION_UPDATE_QUIESCE) {
+		const size_t header = 1U + VERIFICATION_RESET_TOKEN_SIZE;
+		uint8_t token[VERIFICATION_RESET_TOKEN_SIZE];
+		uint8_t flags;
+		int scan_error;
+		int operation_error;
+		int err;
+
+		if (request_len < header + 1U + FW_RECEIVER_ID_SIZE) {
+			return IFL_STAT__BAD_LEN;
+		}
+		if (request[header] > IFL_UPDATE_QUIESCE_SCAN) {
+			return IFL_STAT__BAD_PARAM;
+		}
+		if (request_len != header + 1U + FW_RECEIVER_ID_SIZE +
+				   (request[header] == IFL_UPDATE_QUIESCE_ACQUIRE ? 4U : 0U)) {
+			return IFL_STAT__BAD_LEN;
+		}
+		if (response == NULL || response_len == NULL ||
+		    capacity < 1U + IFL_UPDATE_QUIESCE_RESPONSE_SIZE ||
+		    get_reset_token(token) != 0) {
+			return IFL_STAT__INTERNAL_ERR;
+		}
+		if (memcmp(request + 1U, token, sizeof(token)) != 0) {
+			return IFL_STAT__BAD_PARAM;
+		}
+		err = cloud_update_peer_quiesce(request[header], request + header + 1U,
+			request[header] == IFL_UPDATE_QUIESCE_ACQUIRE ?
+				sys_get_le32(request + header + 1U + FW_RECEIVER_ID_SIZE) : 0,
+			&flags, &scan_error, &operation_error);
+		if (err != 0) {
+			LOG_WRN("Cannot query EASNFW-SENSOR update pause: %d", err);
+			return IFL_STAT__INTERNAL_ERR;
+		}
+		response[0] = request[0];
+		response[1] = request[header];
+		sys_put_le32((uint32_t)operation_error, response + 2U);
+		response[6] = flags;
+		sys_put_le32((uint32_t)scan_error, response + 7U);
+		*response_len = 1U + IFL_UPDATE_QUIESCE_RESPONSE_SIZE;
+		return IFL_STAT__OK;
+	}
+#ifdef CONFIG_EASNFW_AUTOMATIC_UPDATE_COORDINATOR
+	if (request[0] == VERIFICATION_UPDATE_WORKER_CANCEL) {
+		uint8_t token[VERIFICATION_RESET_TOKEN_SIZE];
+		int err;
+
+		if (request_len != 1U + sizeof(token) + FW_RECEIVER_ID_SIZE) {
+			return IFL_STAT__BAD_LEN;
+		}
+		if (response == NULL || response_len == NULL || capacity < 2U ||
+		    get_reset_token(token) != 0) {
+			return IFL_STAT__INTERNAL_ERR;
+		}
+		if (memcmp(request + 1U, token, sizeof(token)) != 0) {
+			return IFL_STAT__BAD_PARAM;
+		}
+		err = cloud_update_service_cancel(request + 1U + sizeof(token));
+		if (err != 0) {
+			return err == -EBUSY || err == -EALREADY ? IFL_STAT__BUSY :
+								 IFL_STAT__BAD_PARAM;
+		}
+		response[0] = request[0];
+		response[1] = 1U;
+		*response_len = 2U;
+		return IFL_STAT__OK;
+	}
+#endif
 	if (request[0] == VERIFICATION_DEBUG_INJECT) {
 		struct error_diagnostic snapshot = {
 			.error = ERR_ACQUISITION_BLOCKED,
@@ -375,6 +530,95 @@ enum ifl_status verification_handle(uint8_t operation, uint8_t *response,
 	}
 	response[0] = operation;
 	switch (operation) {
+#ifdef CONFIG_EASNFW_CLOUD
+#ifdef CONFIG_EASNFW_AUTOMATIC_UPDATE_COORDINATOR
+	case VERIFICATION_UPDATE_ATTEMPT_STATUS: {
+		struct cloud_update_attempt attempt;
+		int err;
+
+		BUILD_ASSERT(CLOUD_UPDATE_ATTEMPT_TRANSFERRING ==
+			     VERIFICATION_UPDATE_ATTEMPT_STATE_MAX);
+		if (capacity < VERIFICATION_UPDATE_ATTEMPT_SIZE) {
+			return IFL_STAT__INTERNAL_ERR;
+		}
+		memset(response + 1U, 0, VERIFICATION_UPDATE_ATTEMPT_SIZE - 1U);
+		err = cloud_update_attempt_get(&attempt);
+		if (err == 0) {
+			response[1] = attempt.state;
+			response[2] = attempt.target;
+			memcpy(response + 3U, attempt.candidate_id, FW_RECEIVER_ID_SIZE);
+			response[19] = attempt.previous.major;
+			response[20] = attempt.previous.minor;
+			sys_put_le16(attempt.previous.revision, response + 21U);
+			sys_put_le32(attempt.previous.build, response + 23U);
+			response[27] = attempt.candidate.major;
+			response[28] = attempt.candidate.minor;
+			sys_put_le16(attempt.candidate.revision, response + 29U);
+			sys_put_le32(attempt.candidate.build, response + 31U);
+		}
+		sys_put_le32((uint32_t)err, response + 35U);
+		*response_len = VERIFICATION_UPDATE_ATTEMPT_SIZE;
+		return IFL_STAT__OK;
+	}
+	case VERIFICATION_UPDATE_WORKER_STATUS: {
+		struct cloud_update_service_status status;
+
+		BUILD_ASSERT(CLOUD_UPDATE_RECOVERING == VERIFICATION_UPDATE_WORKER_PHASE_MAX);
+		if (capacity < VERIFICATION_UPDATE_WORKER_STATUS_SIZE ||
+		    cloud_update_service_get(&status) != 0) {
+			return IFL_STAT__INTERNAL_ERR;
+		}
+		response[1] = status.phase;
+		response[2] = status.target;
+		response[3] = status.cancelling;
+		memcpy(response + 4U, status.candidate_id, FW_RECEIVER_ID_SIZE);
+		sys_put_le32(status.offset, response + 20U);
+		sys_put_le32(status.length, response + 24U);
+		sys_put_le32((uint32_t)status.error, response + 28U);
+		sys_put_le32((uint32_t)status.cancel_result, response + 32U);
+		*response_len = VERIFICATION_UPDATE_WORKER_STATUS_SIZE;
+		return IFL_STAT__OK;
+	}
+#endif
+	case VERIFICATION_UPDATE_PEER_STATUS:
+#ifdef CONFIG_EASNFW_AUTOMATIC_UPDATE_COORDINATOR
+	case VERIFICATION_UPDATE_LOCAL_STATUS:
+#endif
+	{
+		const uint8_t request = FW_RECEIVER_STATUS;
+		struct fw_receiver_status status;
+		int operation_error;
+		int err;
+
+		if (capacity < VERIFICATION_UPDATE_PEER_STATUS_SIZE) {
+			return IFL_STAT__INTERNAL_ERR;
+		}
+#ifdef CONFIG_EASNFW_AUTOMATIC_UPDATE_COORDINATOR
+		if (operation == VERIFICATION_UPDATE_LOCAL_STATUS) {
+			operation_error = 0;
+			err = fw_receiver_status_get(&status);
+		} else
+#endif
+		{
+			err = cloud_update_peer_request(&request, 1, &status, &operation_error);
+		}
+		if (err != 0 || operation_error != 0) {
+			LOG_WRN("Cannot query update receiver: %d",
+				err != 0 ? err : operation_error);
+			return IFL_STAT__INTERNAL_ERR;
+		}
+		response[1] = status.running_version.major;
+		response[2] = status.running_version.minor;
+		sys_put_le16(status.running_version.revision, response + 3U);
+		sys_put_le32(status.running_version.build, response + 5U);
+		response[9] = status.phase;
+		sys_put_le32(status.next_offset, response + 10U);
+		sys_put_le32((uint32_t)status.error, response + 14U);
+		response[18] = status.running_confirmed;
+		*response_len = VERIFICATION_UPDATE_PEER_STATUS_SIZE;
+		return IFL_STAT__OK;
+	}
+#endif
 	case VERIFICATION_RESET_FATAL_INJECT: {
 		struct reset_history history;
 		enum easnfw_error fatal;
@@ -739,6 +983,33 @@ bool verification_response_valid(uint8_t operation, const uint8_t *response, siz
 		return false;
 	}
 	switch (operation) {
+	case VERIFICATION_UPDATE_ATTEMPT_STATUS:
+		return len == VERIFICATION_UPDATE_ATTEMPT_SIZE &&
+		       response[1] <= VERIFICATION_UPDATE_ATTEMPT_STATE_MAX &&
+		       response[2] <= 2 && (response[1] == 0) == (response[2] == 0) &&
+		       (int32_t)sys_get_le32(response + 35U) <= 0 &&
+		       ((int32_t)sys_get_le32(response + 35U) == 0 || response[1] == 0);
+	case VERIFICATION_UPDATE_QUIESCE:
+		return len == 1U + IFL_UPDATE_QUIESCE_RESPONSE_SIZE &&
+		       ifl_update_quiesce_response_valid(response[1], response + 1U, len - 1U);
+	case VERIFICATION_UPDATE_WORKER_CANCEL:
+		return len == 2 && response[1] == 1;
+	case VERIFICATION_UPDATE_WORKER_STATUS:
+		return len == VERIFICATION_UPDATE_WORKER_STATUS_SIZE &&
+		       response[1] <= VERIFICATION_UPDATE_WORKER_PHASE_MAX && response[2] <= 2 &&
+		       response[3] <= 1 && (int32_t)sys_get_le32(response + 28U) <= 0 &&
+		       (int32_t)sys_get_le32(response + 32U) <= 0;
+	case VERIFICATION_UPDATE_PEER_STATUS:
+	case VERIFICATION_UPDATE_LOCAL_STATUS:
+		return len == VERIFICATION_UPDATE_PEER_STATUS_SIZE &&
+		       response[9] <= FW_RECEIVER_STAGED &&
+		       (int32_t)sys_get_le32(response + 14U) <= 0 && response[18] <= 1;
+	case VERIFICATION_MOCK_UPDATE:
+		return len == VERIFICATION_MOCK_UPDATE_STATUS_SIZE &&
+		       response[1] <= VERIFICATION_MOCK_UPDATE_CLEAR && response[2] <= 1 &&
+		       response[3] <= response[2] &&
+		       sys_get_le16(response + 24U) <= FW_RECEIVER_FRAGMENT_SIZE &&
+		       (int32_t)sys_get_le32(response + 26U) <= 0;
 	case VERIFICATION_RESET_FATAL_INJECT:
 	case VERIFICATION_RESET_FATAL_CLEAR:
 	case VERIFICATION_FATAL_INJECT:

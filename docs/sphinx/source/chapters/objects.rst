@@ -38,6 +38,10 @@ Modules
      - EASNFW-SENSOR
      - Used on request after mass storage initialization
      - Writes, validates and scans versioned records
+   * - Firmware Update Receiver module
+     - Both
+     - Enabled by default
+     - Stages a candidate and handles session-bound activation and reboot requests
    * - Sensors module
      - EASNFW-SENSOR
      - EASNFW-SENSOR main thread after mass storage initialization
@@ -87,9 +91,10 @@ identity in their CRC-protected header. Version 1 records remain readable
 but have no persistent identity. A scan reports both valid records and recognized
 incomplete or invalid records; it does not delete them. After initial
 EASNFW-CLOUD readiness, the delivery worker scans for pending version 2
-records and removes each after simulated acknowledgment. Verification images
-do not automatically deliver product records. Version 1 and invalid records
-are retained. The simulated backend creates no cloud copy.
+records. Normal builds have no backend, so delivery fails and records remain
+on the card. Verification images do not automatically deliver product
+records; their simulated backend creates no cloud copy. Version 1 and invalid
+records are also retained.
 
 Verification builds use a separate ``/SD:/EASNTST`` namespace. Verification
 cleanup removes only a file created by that boot; a reset or cleanup failure
@@ -131,7 +136,7 @@ Threads
      - EASNFW-CLOUD application after common initialization
      - Gets fatal-event messages from the bounded debug queue and requests
        peer context through IFL
-     - Aggregates and retries simulated debug delivery; see
+     - Aggregates and retries debug delivery; see
        :ref:`easnfw_cloud_req_006`
    * - Cloud Readiness Thread
      - EASNFW-SENSOR
@@ -143,8 +148,15 @@ Threads
      - EASNFW-SENSOR
      - Record Delivery module
      - Reads product records and transmits through IFL
-     - Retries pending version 2 records and removes them after simulated
-       acknowledgment; see :ref:`easnfw_sensor_req_010`
+     - Retries pending version 2 records; no backend is available in normal
+       builds; see :ref:`easnfw_sensor_req_010`
+   * - Update Service Thread
+     - EASNFW-CLOUD
+     - EASNFW-CLOUD application
+     - Polls the update source and communicates with the firmware
+       update receivers and EASNFW-SENSOR pause endpoint
+     - Stages candidates and coordinates activation; see
+       :ref:`easnfw_cloud_req_007`
    * - Periodic Acquisition Thread
      - EASNFW-SENSOR
      - Cloud Readiness Thread

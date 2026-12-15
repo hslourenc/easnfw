@@ -81,7 +81,10 @@ static void periodic_entry(void *arg1, void *arg2, void *arg3)
 			return;
 		}
 		if (err != 0) {
-			if (waiting_for_utc) {
+			if (err == -EAGAIN && acquisition_is_paused()) {
+				k_sleep(K_SECONDS(CONFIG_EASNFW_UTC_SYNC_RETRY_SECONDS));
+				continue;
+			} else if (waiting_for_utc) {
 				LOG_WRN("Waiting for EASNFW-CLOUD UTC");
 			} else {
 				enum easnfw_error error =

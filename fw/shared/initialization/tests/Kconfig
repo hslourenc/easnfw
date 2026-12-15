@@ -17,6 +17,18 @@ config EASNFW_VERIF_UPLOAD_RECEIVER
 	bool
 	default y
 
+config EASNFW_AUTOMATIC_UPDATE_COORDINATOR
+	bool
+	default y
+
+config EASNFW_TRIAL_WATCHDOG_APPLICATION
+	bool
+	default y
+
+config EASNFW_TRIAL_WATCHDOG_TIMEOUT_MS
+	int
+	default 180000
+
 config EASNFW_CONNECTIVITY_STACK_SIZE
 	int
 	default 2048

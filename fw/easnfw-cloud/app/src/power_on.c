@@ -45,7 +45,7 @@ int cloud_power_on_poll(void)
 	if (atomic_get(&state) != CLOUD_POWER_ON_PENDING) {
 		return -EALREADY;
 	}
-	err = cloud_mock_payload_send(transfer_id, payload, payload_length);
+	err = cloud_backend_payload_send(transfer_id, payload, payload_length);
 	if (err != 0) {
 		return err;
 	}

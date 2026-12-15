@@ -20,17 +20,15 @@ that require interaction with EASNFW-SENSOR.
 
 .. warning::
 
-   The EASNFW-CLOUD simulated-delivery IFL endpoint is used for power-on
-   payloads and automatic record delivery. After a simulated acknowledgment,
-   EASNFW-SENSOR removes the version 2 product record, even though no cloud copy
-   exists. Verification images do not automatically deliver product records;
-   their cases use disposable records. The endpoint accepts bounded blocks
+   The EASNFW-CLOUD simulated-delivery IFL endpoint is present only in
+   verification builds. Verification images do not automatically deliver
+   product records; their cases use disposable records. The endpoint accepts bounded blocks
    only while LTE-M is registered and acknowledges a complete stream after
    checking its CRC32.
    The endpoint keeps its state and latest block in RAM, does not retain a
    complete payload and does not send it to a cloud platform. Its acknowledgment
    is not evidence of a real cloud copy. The native tests use the same endpoint
-   implementation.
+   implementation. Normal builds have no backend and retain product records.
 
 The Nordic date-time library may query the SDK's public NTP servers
 ``ntp.uio.no`` and ``time.google.com`` over LTE-M when cellular time is
@@ -175,8 +173,11 @@ Currently supported ``CASE`` values:
   Their failure candidates enable ``CONFIG_EASNFW_VERIF_FAIL_READINESS_START``
   or ``CONFIG_EASNFW_VERIF_FAIL_MODEM_INIT`` respectively; these options depend
   on verification instrumentation.
+* ``easnfw-cloud-req-007-tc-001`` through ``easnfw-cloud-req-007-tc-008``:
+  the :ref:`simulated-update cases <easnfw_cloud_req_007_test_cases>`.
 * The implemented non-MCUboot common, EASNFW-SENSOR and EASNFW-CLOUD
-  requirement cases in :doc:`test_cases`.
+  board cases in :doc:`test_cases`. The native-only cases are run by their
+  respective native test suites, not EASNFW-CLI.
 * ``all-requirements``: runs the non-MCUboot cases; it does not run the
   image-installation cases above.
 * ``ifl-faults``: exercises and checks reply loss, retry exhaustion, receive
@@ -199,8 +200,9 @@ Currently supported ``CASE`` values:
   in :ref:`easnfw_common_req_014_tc_001`.
 * ``--common-prep``: build and flash the selected firmware's common verification
   image before the case. For non-MCUboot cases it builds and flashes both
-  verification images and requires both device IDs. This is not run by
-  default. For a suite, it runs only before the first case.
+  verification images and requires both device IDs. The simulated-update
+  cases additionally build and flash both watchdog-enabled update images.
+  This is not run by default. For a suite, it runs only before the first case.
 * ``--skip-case-prep``: skip the case-specific preparation stage. Non-MCUboot
   cases have no case-specific preparation.
 * ``--skip-post``: skip the selected firmware's post-execution version check
@@ -230,13 +232,23 @@ They do not restore images because they do not install candidate images.
 The pin-reset case uses ``nrfutil device reset --reset-kind RESET_PIN``; the
 probe and board must support that operation.
 
+The simulated-update cases require both probe IDs unless post-execution is
+skipped. They use LTE-M, stream through the simulated source and build
+watchdog-compatible candidates. Their post-execution stage flashes both
+retained official verification builds even if the versions appear unchanged,
+then verifies both versions. This is necessary because the update-test and
+retained official builds can have the same version. ``--skip-post`` leaves the test
+firmware installed. After an attempt resolves and the worker becomes idle, a
+case clears its own simulated offer if it is still present. An unrelated or
+unfinished offer is not cleared automatically.
+
 ``CASE-SPECIFIC-OPTIONS``:
 
 .. note::
 
    ``CASE-SPECIFIC-OPTIONS`` cannot be used if ``CASE`` is ``all`` or
    ``all-cloud`` or ``all-requirements``. Image options only apply to
-   individual MCUboot cases.
+   individual MCUboot and simulated-update cases.
 
 * ``--image PATH``: use this candidate image instead
   of the case's default image. Case preparation checks that a supplied image
@@ -249,6 +261,7 @@ probe and board must support that operation.
    * ``easnfw-common-req-001-tc-004`` (:ref:`easnfw_common_req_001_tc_004`)
    * ``easnfw-common-req-001-tc-005`` through ``easnfw-common-req-001-tc-008``
    * ``easnfw-common-req-024-tc-001`` through ``easnfw-common-req-024-tc-004``
+   * ``easnfw-cloud-req-007-tc-001`` through ``easnfw-cloud-req-007-tc-008``
 
 * ``--candidate-version VERSION``: set the expected application version in the
   candidate image. Supported on test cases:
@@ -259,6 +272,7 @@ probe and board must support that operation.
    * ``easnfw-common-req-001-tc-004`` (:ref:`easnfw_common_req_001_tc_004`)
    * ``easnfw-common-req-001-tc-005`` through ``easnfw-common-req-001-tc-008``
    * ``easnfw-common-req-024-tc-001`` through ``easnfw-common-req-024-tc-004``
+   * ``easnfw-cloud-req-007-tc-001`` through ``easnfw-cloud-req-007-tc-008``
 
   The default is ``1.2.3-mcubootreq001``; this override is only needed when
   using a custom image whose version differs from that value. It validates the
@@ -413,6 +427,226 @@ Repeated requests for the
 same queued or completed fragment do not repeat its flash operation. Stale boot
 or session identifiers are rejected. A reset invalidates the upload session,
 so an interrupted upload must be restarted from offset zero.
+
+.. _experimental_automatic_update:
+
+Automatic-Update Receiver
+-------------------------
+
+The automatic-update receiver and coordinator are enabled by default. Normal
+builds have no update source yet; verification builds use the simulated source
+below.
+
+The simulated EASNFW-CLOUD image source holds at most one candidate and one
+unconsumed block in RAM. Discovery compares the offered candidate's numeric
+MCUboot-style version against the supplied installed version and returns it
+only for the matching component and a strictly newer version. A test producer
+must choose the candidate to offer; the mock does not select among multiple
+releases. The receiver checks the staged image header against that metadata
+before requesting a test upgrade; this does not authenticate the image. Source
+state is lost on EASNFW-CLOUD reset. These choices do not define the eventual cloud
+backend's update, authorization or durability contract.
+
+Verification builds expose ``cloud_mock_update HEX`` on EASNFW-SENSOR-SHELL.
+``HEX`` encodes a producer operation forwarded to EASNFW-CLOUD; multibyte
+integers are little-endian:
+
+* ``00``: obtain producer status and its current 16-byte boot token.
+* ``01`` + token + 16-byte candidate ID + one-byte target (``1`` for
+  EASNFW-SENSOR, ``2`` for EASNFW-CLOUD) + numeric version (one-byte major,
+  one-byte minor, two-byte revision, four-byte build) + four-byte image length
+  + four-byte CRC32: offer a candidate.
+* ``02`` + token + candidate ID + four-byte offset + one to 64 image bytes:
+  supply a block. Non-final blocks have lengths divisible by four.
+* ``03`` + token + candidate ID: clear the candidate.
+
+The response reports ``active``, ``complete``, ``id``, ``offset``, ``queued``,
+``error`` and ``token``. Command success means a producer response was
+received; ``error`` is the signed operation result. A new boot invalidates the
+token and all source state. The bounded transfer state machine is tested
+natively. The EASNFW-CLOUD coordinator enables automatic activation by default.
+While a fragment or receiver operation is temporarily
+unavailable, it retries at 100 ms intervals. If the receiver reports a different installed
+numeric version from the one used for discovery, the transfer fails before
+beginning a receiver session.
+The coordinator persists the target, candidate and receiver identities and
+numeric versions before beginning a receiver session. The transfer-level
+activation operation records its intent before requesting activation.
+The ``CONFIG_EASNFW_EXPERIMENTAL_UPDATE_ACTIVATION`` option requires the trial
+watchdog. It renews an EASNFW-SENSOR pause,
+waits for acquisition to finish and, unless a fatal stop is active, waits for
+all recognized product record files to be delivered. Invalid, incomplete and
+legacy files are retained and can therefore block activation. It then requests
+a test upgrade, persists the pending state and requests a reboot. The pause
+expires if it is not renewed; after an EASNFW-CLOUD reboot the coordinator
+reconciles the persisted attempt. Its hardware cases use controlled verification
+images. The shell interface for offering a simulated candidate is only
+available in verification builds.
+
+``update_peer_status`` queries the EASNFW-SENSOR receiver through
+EASNFW-CLOUD and reports the running numeric image version, confirmation
+status, phase, offset and worker error. With the coordinator enabled,
+``update_local_status`` reports the same fields for the EASNFW-CLOUD receiver, and
+``cloud_update_status`` reports its phase, target, cancellation state, candidate
+ID, offset, length, latest signed error and last cancellation result.
+``cloud_update_attempt`` reports the persisted attempt's target, candidate ID,
+previous and candidate numeric versions, and state: none (``0``), prepared
+(``1``), pending (``2``), confirmed (``3``), or not installed/rolled back
+(``4``), or transferring (``5``). A storage error produces a failed command
+status and is printed.
+While reconciling an unresolved persisted attempt after a restart, its phase is
+``13`` and its error reports the latest reconciliation result. It does not
+start another transfer until the attempt is resolved. If the receiver has not
+rebooted, a prepared attempt with a matching session and confirmed previous
+version is cancelled and recorded as not installed. An activation in progress
+or a pending upgrade is not cancelled. A matching pending upgrade observed
+after an interrupted activation is recorded as pending.
+An interrupted transfer is cancelled only when its receiver session matches;
+if the receiver is idle or has rebooted, the old transfer can instead be
+recorded as not installed without cancelling a different session.
+Older EASNFW-CLOUD builds do not recognize the transferring state. Restore or
+upgrade to a build that recognizes it to reconcile an interrupted transfer.
+Older EASNFW-SENSOR verification builds also cannot decode that state.
+``cloud_update_cancel TOKEN ID`` asks it to cancel the identified unfinished
+transfer using the current source boot token and candidate ID. A successful
+command means the request was accepted, not that cancellation has finished;
+while cancellation is underway
+``cancelling`` is ``1`` and ``cancel_result`` is ``-EINPROGRESS``. Afterwards
+``cancel_result`` remains zero on success or a negative error on failure until
+the next accepted request; it is initially zero. A pending MCUboot test upgrade
+cannot be cancelled by this command. When a prepared activation is cancelled
+before an upgrade is pending, the receiver and coordinator record it as not
+installed. Storage errors leave cancellation incomplete so it can be retried.
+If the receiver rebooted before an activation was prepared, cancellation
+discards the matching mock candidate without changing the new receiver
+session. A prepared attempt is not discarded on that basis.
+
+``IFL_CMD_FW_RECEIVER`` supports status (``0``), begin (``1``), write (``2``),
+finish (``3``), cancel (``4``), activate (``5``), trial status (``6``), and
+reboot (``7``).
+All multibyte integers are little-endian.
+Status and trial status have no payload after the operation byte. Operations
+``1`` through ``5`` and ``7`` carry the 16-byte boot identifier and 16-byte
+session identifier after that byte.
+Begin instead carries the boot identifier, previous session identifier, new
+session identifier, four-byte image length, four-byte image CRC32 and numeric
+image version (one-byte major, one-byte minor, two-byte revision, four-byte
+build). Write
+adds a four-byte offset and one to 128 image bytes. All non-final fragments
+must have a length divisible by four; the receiver pads the last fragment
+with erased bytes for flash but excludes padding from the length and CRC.
+
+Responses to operations ``0`` through ``5`` and ``7`` contain the operation, boot
+identifier, session identifier, one-byte phase, four-byte next offset,
+four-byte signed worker error and four-byte signed operation error, followed
+by the running image's numeric version in the same format and one byte
+indicating whether it is confirmed.
+Phases are idle (``0``), ready (``1``),
+busy (``2``), failed (``3``), upgrade pending (``4``) and staged (``5``). Flash work is
+asynchronous. The sender polls status before proceeding; exact retries of the
+current or most recently written fragment do not repeat the write. A reset
+invalidates the session. Finish checks the length, CRC and image-header
+version without authenticating the image. Activate first requires a compatible
+running trial watchdog and matching watchdog contracts in both image slots.
+It then records the session and previous and candidate numeric versions in NVS
+before requesting an MCUboot test upgrade. A different unresolved trial
+cannot overwrite that record.
+On a subsequent boot, firmware with this trial-record support records a
+confirmed result when the confirmed image has the candidate's numeric version.
+A confirmed previous version records that the candidate was not installed or
+was rolled back; these two outcomes are not distinguished. Numeric versions do
+not uniquely identify image contents. A corrupt or unreadable record prevents
+a new activation or image confirmation. After a different receiver boot, the
+coordinator resolves its persisted attempt only when the trial
+record, session and numeric versions agree with two consistent receiver-status
+observations. Missing or inconclusive records leave the attempt unresolved.
+MCUboot validates the image after reset. Finish and activate do not reset the
+board. Reboot accepts only the matching pending session and schedules a delayed
+reset so the response can be sent; retries do not delay it further. At reset
+time, EASNFW-SENSOR also requires the matching unexpired pause, quiescent
+acquisition, no open record operations, and, except after a fatal stop, a
+successful scan with no pending product records. If these conditions are not
+met the reset is deferred, the worker error reports the reason, and the
+request can be retried. EASNFW-CLOUD's receiver declines the delayed reset;
+its coordinator resets EASNFW-CLOUD directly after its own pause checks.
+The default sysbuild configuration enables the trial watchdog to recover a
+trial image that hangs.
+
+Trial status has no payload after the operation byte. Its fixed-length response
+contains the operation, one-byte trial result (none ``0``, pending ``1``,
+confirmed version ``2``, or not installed/rolled back ``3``), 16-byte session
+identifier, previous and candidate numeric versions, and a four-byte signed
+storage error, followed by 17 reserved zero bytes. When the storage operation
+fails, the result, identifier and versions are zero.
+
+Trial Watchdog
+--------------
+
+``SB_CONFIG_EASNFW_TRIAL_WATCHDOG`` is enabled by default in sysbuild.
+MCUboot starts the watchdog and feeds it during its work. The application feeds
+it only after its image is confirmed, and does not confirm an image if the
+running watchdog's timeout, channels or sleep and debug behavior are
+incompatible. The timeout is
+configured by ``SB_CONFIG_EASNFW_TRIAL_WATCHDOG_TIMEOUT_MS`` (30000 to 600000
+milliseconds, default 180000). The watchdog sysbuild configuration requires
+MCUboot signature verification and enables primary-slot validation.
+
+.. warning::
+
+   Every image used with a watchdog-enabled bootloader, including the rollback
+   image, must support the same watchdog configuration. A confirmed image that
+   cannot feed it will repeatedly reset. The compatibility check cannot prove
+   that images honor their signed declarations. The watchdog does not protect
+   failures before its initialization in MCUboot,
+   and its independent feeder does not detect a hung confirmed application.
+   MCUboot halts if watchdog setup or compatibility checks fail; without an
+   already-running watchdog, that halt does not automatically recover.
+
+A flash parser recognizes a watchdog contract in protected
+MCUboot TLV type ``0x00a0``. Its eight-byte value contains a format version
+(``1``), a component (``1`` for EASNFW-SENSOR or ``2`` for EASNFW-CLOUD),
+two zero reserved bytes and the watchdog timeout in milliseconds as a
+little-endian 32-bit integer. Missing, malformed and duplicate contracts are
+rejected. A compatibility check also compares both image declarations with
+the expected component and timeout. These checks do not authenticate either
+image, check the running watchdog or establish that the firmware honors its
+declaration; signing must enforce that trust separately. Watchdog-enabled
+sysbuild images signed through the supported
+Nordic signing path include this contract; existing imgtool arguments are
+preserved. The receiver checks the declarations before requesting a trial,
+but depends on a trusted MCUboot configuration and signing process for their
+authenticity and accuracy. The SDK's default signing key is for development only.
+
+Update Pause
+------------
+
+The EASNFW-SENSOR automatic-update receiver configuration also enables an
+``IFL_CMD_UPDATE_QUIESCE`` endpoint. The activation path uses it to coordinate
+updates.
+
+Each request contains an operation and a nonzero 16-byte session identifier.
+Acquire or renew (``0``) adds a four-byte little-endian lease duration in
+milliseconds, from 1000 to 60000. Status (``1``), release (``2``), and queue
+record scan (``3``) contain no additional bytes. Only the lease owner may
+renew, query, scan or release it. A lease expires without renewal, allowing
+acquisition to resume; a fatal acquisition stop remains latched.
+
+On verification images, ``update_pause HEX`` sends these encoded request bytes
+through EASNFW-CLOUD to EASNFW-SENSOR. The response reports ``result``, ``flags``
+and ``scan_error``; a successful shell response does not itself imply that the
+remote operation succeeded. The shell obtains an EASNFW-CLOUD boot token before
+the request, preventing it from being applied after an EASNFW-CLOUD reset.
+
+The response contains the operation, a four-byte signed operation result, one
+byte of flags, and a four-byte signed scan result. Flag bits ``0`` and ``1``
+indicate acquisition quiescence and a fatal stop. Bits ``2`` and ``3`` report
+that a scan completed and that record files were found. A scan is queued only
+after acquisition is quiescent and runs outside the IFL and system workqueue
+threads. Its result belongs to the current lease and is discarded when that
+lease expires or is released. The scan counts any recognized product record
+file, including incomplete, invalid and legacy records; it does not delete
+files. A storage error is reported instead of treating an unavailable
+filesystem as empty.
 
 EASNFW-SENSOR-SHELL Commands
 ============================

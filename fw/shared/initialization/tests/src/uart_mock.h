@@ -20,6 +20,7 @@ enum test_reply_mode {
 	REPLY_RETRY,
 	REPLY_BAD_STOP_RESPONSE,
 	REPLY_BAD_MOCK_RESPONSE,
+	REPLY_RECEIVER_OPERATION_ERROR,
 };
 
 int test_uart_prepare(enum tx_behavior behavior);

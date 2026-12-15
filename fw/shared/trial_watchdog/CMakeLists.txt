@@ -1,0 +1,8 @@
+if(CONFIG_EASNFW_TRIAL_WATCHDOG_BOOT)
+  zephyr_library()
+  zephyr_library_sources(boot.c)
+elseif(CONFIG_EASNFW_TRIAL_WATCHDOG_APPLICATION)
+  zephyr_library()
+  zephyr_library_sources(application.c)
+  include(${CMAKE_CURRENT_LIST_DIR}/sign_image.cmake)
+endif()

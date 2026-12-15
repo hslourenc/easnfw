@@ -4,8 +4,10 @@
 #include "error_handling/diagnostic_message.h"
 #include "error_handling/error_handling.h"
 #include "fw_upgrade/fw_upgrade.h"
+#include "fw_upgrade/receiver.h"
 #include "initialization/initialization.h"
 #include "ifl/ifl_uart.h"
+#include "ifl/update_quiesce_protocol.h"
 #include "mass_storage.h"
 #include "periodic_acquisition.h"
 #include "sensor_power_on.h"
@@ -70,12 +72,16 @@ static int cloud_verification_request(const uint8_t *request, size_t request_len
 			      request[0] == VERIFICATION_RESET_FATAL_INJECT ||
 			      request[0] == VERIFICATION_RESET_FATAL_CLEAR;
 	bool nested = fault || request[0] == VERIFICATION_PEER_STOP_TEST ||
-		      request[0] == VERIFICATION_DIAGNOSTIC_PEER || fatal_mutation;
+		      request[0] == VERIFICATION_DIAGNOSTIC_PEER ||
+		      request[0] == VERIFICATION_UPDATE_PEER_STATUS ||
+		      request[0] == VERIFICATION_UPDATE_QUIESCE || fatal_mutation;
 	const struct ifl_tx_params params = {
 		.command = IFL_CMD_VERIFICATION,
 		.payload = request,
 		.payload_len = request_len,
-		.max_attempts = fault || fatal_mutation ? 1 : CONFIG_IFL_CMD_FW_INFO_MAX_ATTEMPTS,
+		.max_attempts = fault || fatal_mutation ||
+				request[0] == VERIFICATION_UPDATE_QUIESCE ?
+				1 : CONFIG_IFL_CMD_FW_INFO_MAX_ATTEMPTS,
 		.wait_for_response = true,
 		.response_timeout_ms = CONFIG_IFL_CMD_FW_INFO_RESPONSE_TIMEOUT,
 		.verification_ack_timeout_ms = nested ? VERIFICATION_FAULT_TIMEOUT_MS : 0,
@@ -1398,6 +1404,203 @@ static int ifl_chunk_fault(const struct shell *shell, size_t argc, char **argv)
 	return respond(shell, "ifl_chunk_fault", 0, data);
 }
 
+/** @brief Query the experimental EASNFW-CLOUD update worker. */
+static int cloud_update_status(const struct shell *shell, size_t argc, char **argv)
+{
+	char id[2U * FW_RECEIVER_ID_SIZE + 1U];
+	char data[160];
+	int err;
+
+	ARG_UNUSED(argv);
+	if (argc != 1) {
+		return respond(shell, "cloud_update_status", -EINVAL, NULL);
+	}
+	err = cloud_verification(VERIFICATION_UPDATE_WORKER_STATUS);
+	if (err != 0) {
+		return respond(shell, "cloud_update_status", err, NULL);
+	}
+	if (bin2hex(shell_tx_result.response + 4U, FW_RECEIVER_ID_SIZE, id, sizeof(id)) !=
+	    2U * FW_RECEIVER_ID_SIZE) {
+		return respond(shell, "cloud_update_status", -EIO, NULL);
+	}
+	snprintk(data, sizeof(data), "phase:%u,target:%u,cancelling:%u,id:%s,offset:%u,length:%u,error:%d,cancel_result:%d",
+		 shell_tx_result.response[1], shell_tx_result.response[2],
+		 shell_tx_result.response[3], id, sys_get_le32(shell_tx_result.response + 20U),
+		 sys_get_le32(shell_tx_result.response + 24U),
+		 (int32_t)sys_get_le32(shell_tx_result.response + 28U),
+		 (int32_t)sys_get_le32(shell_tx_result.response + 32U));
+	return respond(shell, "cloud_update_status", 0, data);
+}
+
+/** @brief Query the persisted EASNFW-CLOUD update attempt. */
+static int cloud_update_attempt(const struct shell *shell, size_t argc, char **argv)
+{
+	const uint8_t *response;
+	char id[2U * FW_RECEIVER_ID_SIZE + 1U];
+	char data[160];
+	int err;
+
+	ARG_UNUSED(argv);
+	if (argc != 1) {
+		return respond(shell, "cloud_update_attempt", -EINVAL, NULL);
+	}
+	err = cloud_verification(VERIFICATION_UPDATE_ATTEMPT_STATUS);
+	if (err != 0) {
+		return respond(shell, "cloud_update_attempt", err, NULL);
+	}
+	response = shell_tx_result.response;
+	err = (int32_t)sys_get_le32(response + 35U);
+	if (err != 0) {
+		shell_error(shell, "Cannot read update attempt: %d", err);
+		return respond(shell, "cloud_update_attempt", err, NULL);
+	}
+	if (bin2hex(response + 3U, FW_RECEIVER_ID_SIZE, id, sizeof(id)) !=
+	    2U * FW_RECEIVER_ID_SIZE) {
+		return respond(shell, "cloud_update_attempt", -EIO, NULL);
+	}
+	snprintk(data, sizeof(data),
+		 "state:%u,target:%u,id:%s,previous:%u.%u.%u+%u,candidate:%u.%u.%u+%u",
+		 response[1], response[2], id, response[19], response[20],
+		 sys_get_le16(response + 21U), sys_get_le32(response + 23U),
+		 response[27], response[28], sys_get_le16(response + 29U),
+		 sys_get_le32(response + 31U));
+	return respond(shell, "cloud_update_attempt", 0, data);
+}
+
+/** @brief Request cancellation using the current EASNFW-CLOUD boot token. */
+static int cloud_update_cancel(const struct shell *shell, size_t argc, char **argv)
+{
+	uint8_t request[1U + VERIFICATION_RESET_TOKEN_SIZE + FW_RECEIVER_ID_SIZE] = {
+		VERIFICATION_UPDATE_WORKER_CANCEL,
+	};
+	int err;
+
+	if (argc != 3 || strlen(argv[1]) != 2U * VERIFICATION_RESET_TOKEN_SIZE ||
+	    strlen(argv[2]) != 2U * FW_RECEIVER_ID_SIZE ||
+	    hex2bin(argv[1], strlen(argv[1]), request + 1U, VERIFICATION_RESET_TOKEN_SIZE) !=
+		    VERIFICATION_RESET_TOKEN_SIZE ||
+	    hex2bin(argv[2], strlen(argv[2]), request + 1U + VERIFICATION_RESET_TOKEN_SIZE,
+		    FW_RECEIVER_ID_SIZE) != FW_RECEIVER_ID_SIZE) {
+		return respond(shell, "cloud_update_cancel", -EINVAL, NULL);
+	}
+	err = cloud_verification_request(request, sizeof(request));
+	return respond(shell, "cloud_update_cancel", err, NULL);
+}
+
+/** @brief Query an update receiver through EASNFW-CLOUD. */
+static int update_receiver_status(const struct shell *shell, size_t argc,
+				  const char *command, uint8_t operation)
+{
+	char data[96];
+	int err;
+
+	if (argc != 1) {
+		return respond(shell, command, -EINVAL, NULL);
+	}
+	err = cloud_verification(operation);
+	if (err != 0) {
+		return respond(shell, command, err, NULL);
+	}
+	snprintk(data, sizeof(data), "version:%u.%u.%u+%u,phase:%u,offset:%u,error:%d,confirmed:%u",
+		 shell_tx_result.response[1], shell_tx_result.response[2],
+		 sys_get_le16(shell_tx_result.response + 3U),
+		 sys_get_le32(shell_tx_result.response + 5U), shell_tx_result.response[9],
+		 sys_get_le32(shell_tx_result.response + 10U),
+		 (int32_t)sys_get_le32(shell_tx_result.response + 14U),
+		 shell_tx_result.response[18]);
+	return respond(shell, command, 0, data);
+}
+
+/** @brief Query EASNFW-SENSOR's receiver through the peer client. */
+static int update_peer_status(const struct shell *shell, size_t argc, char **argv)
+{
+	ARG_UNUSED(argv);
+	return update_receiver_status(shell, argc, "update_peer_status",
+				      VERIFICATION_UPDATE_PEER_STATUS);
+}
+
+/** @brief Query EASNFW-CLOUD's experimental local receiver. */
+static int update_local_status(const struct shell *shell, size_t argc, char **argv)
+{
+	ARG_UNUSED(argv);
+	return update_receiver_status(shell, argc, "update_local_status",
+				      VERIFICATION_UPDATE_LOCAL_STATUS);
+}
+
+/** @brief Exercise EASNFW-CLOUD's update-pause client using an encoded request. */
+static int update_pause(const struct shell *shell, size_t argc, char **argv)
+{
+	uint8_t request[1U + VERIFICATION_RESET_TOKEN_SIZE + 1U + FW_RECEIVER_ID_SIZE + 4U];
+	const size_t header = 1U + VERIFICATION_RESET_TOKEN_SIZE;
+	char data[80];
+	size_t len;
+	int err;
+
+	if (argc != 2 || strlen(argv[1]) % 2U != 0 ||
+	    strlen(argv[1]) < 2U * (1U + FW_RECEIVER_ID_SIZE) ||
+	    strlen(argv[1]) > 2U * (1U + FW_RECEIVER_ID_SIZE + 4U)) {
+		return respond(shell, "update_pause", -EINVAL, NULL);
+	}
+	len = hex2bin(argv[1], strlen(argv[1]), request + header, sizeof(request) - header);
+	if (len != strlen(argv[1]) / 2U || request[header] > IFL_UPDATE_QUIESCE_SCAN ||
+	    len != 1U + FW_RECEIVER_ID_SIZE +
+			   (request[header] == IFL_UPDATE_QUIESCE_ACQUIRE ? 4U : 0U)) {
+		return respond(shell, "update_pause", -EINVAL, NULL);
+	}
+	err = cloud_verification(VERIFICATION_RESET_TOKEN);
+	if (err != 0) {
+		return respond(shell, "update_pause", err, NULL);
+	}
+	request[0] = VERIFICATION_UPDATE_QUIESCE;
+	memcpy(request + 1U, shell_tx_result.response + 1U, VERIFICATION_RESET_TOKEN_SIZE);
+	err = cloud_verification_request(request, header + len);
+	if (err != 0 || shell_tx_result.response[1] != request[header]) {
+		return respond(shell, "update_pause", err != 0 ? err : -EBADMSG, NULL);
+	}
+	snprintk(data, sizeof(data), "result:%d,flags:%u,scan_error:%d",
+		 (int32_t)sys_get_le32(shell_tx_result.response + 2U),
+		 shell_tx_result.response[6],
+		 (int32_t)sys_get_le32(shell_tx_result.response + 7U));
+	return respond(shell, "update_pause", 0, data);
+}
+
+/** @brief Forward a verification-only simulated-update producer request. */
+static int cloud_mock_update(const struct shell *shell, size_t argc, char **argv)
+{
+	uint8_t request[2U + VERIFICATION_RESET_TOKEN_SIZE + FW_RECEIVER_ID_SIZE + 4U + 64U];
+	char id[2U * FW_RECEIVER_ID_SIZE + 1U];
+	char token[2U * VERIFICATION_RESET_TOKEN_SIZE + 1U];
+	char data[160];
+	size_t len;
+	int err;
+
+	if (argc != 2 || strlen(argv[1]) == 0 || strlen(argv[1]) % 2U != 0 ||
+	    strlen(argv[1]) > 2U * (sizeof(request) - 1U)) {
+		return respond(shell, "cloud_mock_update", -EINVAL, NULL);
+	}
+	request[0] = VERIFICATION_MOCK_UPDATE;
+	len = hex2bin(argv[1], strlen(argv[1]), request + 1U, sizeof(request) - 1U);
+	if (len != strlen(argv[1]) / 2U) {
+		return respond(shell, "cloud_mock_update", -EINVAL, NULL);
+	}
+	err = cloud_verification_request(request, len + 1U);
+	if (err != 0 || shell_tx_result.response[1] != request[1]) {
+		return respond(shell, "cloud_mock_update", err != 0 ? err : -EBADMSG, NULL);
+	}
+	if (bin2hex(shell_tx_result.response + 4U, FW_RECEIVER_ID_SIZE, id, sizeof(id)) !=
+		    2U * FW_RECEIVER_ID_SIZE ||
+	    bin2hex(shell_tx_result.response + 30U, VERIFICATION_RESET_TOKEN_SIZE,
+		    token, sizeof(token)) != 2U * VERIFICATION_RESET_TOKEN_SIZE) {
+		return respond(shell, "cloud_mock_update", -EIO, NULL);
+	}
+	snprintk(data, sizeof(data), "active:%u,complete:%u,id:%s,offset:%u,queued:%u,error:%d,token:%s",
+		 shell_tx_result.response[2], shell_tx_result.response[3], id,
+		 sys_get_le32(shell_tx_result.response + 20U),
+		 sys_get_le16(shell_tx_result.response + 24U),
+		 (int32_t)sys_get_le32(shell_tx_result.response + 26U), token);
+	return respond(shell, "cloud_mock_update", 0, data);
+}
+
 /** @brief Decode and write a firmware image fragment from a shell command. */
 static int fw_img_data(const struct shell *shell, size_t argc, char **argv)
 {
@@ -1577,6 +1780,13 @@ SHELL_CMD_REGISTER(ifl_uart_buffers, NULL, "Print IFL receive buffer counters", 
 SHELL_CMD_REGISTER(ifl_uart_event, NULL, "Exercise IFL UART event", ifl_uart_event);
 SHELL_CMD_REGISTER(ifl_fault, NULL, "Exercise an IFL reply loss", ifl_fault);
 SHELL_CMD_REGISTER(ifl_chunk_fault, NULL, "Inject an IFL receive chunk loss", ifl_chunk_fault);
+SHELL_CMD_REGISTER(cloud_mock_update, NULL, "Control simulated update source", cloud_mock_update);
+SHELL_CMD_REGISTER(cloud_update_status, NULL, "Report simulated update worker", cloud_update_status);
+SHELL_CMD_REGISTER(cloud_update_attempt, NULL, "Report persisted update attempt", cloud_update_attempt);
+SHELL_CMD_REGISTER(cloud_update_cancel, NULL, "Cancel simulated update transfer", cloud_update_cancel);
+SHELL_CMD_REGISTER(update_peer_status, NULL, "Query peer update receiver", update_peer_status);
+SHELL_CMD_REGISTER(update_local_status, NULL, "Query EASNFW-CLOUD update receiver", update_local_status);
+SHELL_CMD_REGISTER(update_pause, NULL, "Exercise peer update pause", update_pause);
 SHELL_CMD_REGISTER(fw_img_data, NULL, "Write image data", fw_img_data);
 SHELL_CMD_REGISTER(fw_upgrade, NULL, "Request firmware upgrade", fw_upgrade);
 SHELL_CMD_REGISTER(reset, NULL, "Reset firmware", reset);

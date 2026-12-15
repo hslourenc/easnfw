@@ -16,6 +16,26 @@
 #define VERIFICATION_FATAL_STATUS_SIZE (2U + DIAGNOSTIC_MESSAGE_SIZE)
 /** Length of an isolated reset-fault observation. */
 #define VERIFICATION_RESET_FATAL_STATUS_SIZE (2U + VERIFICATION_RESET_TOKEN_SIZE + 5U)
+/** Length of a simulated-update producer response. */
+#define VERIFICATION_MOCK_UPDATE_STATUS_SIZE 46U
+/** Length of a peer automatic-update receiver status response. */
+#define VERIFICATION_UPDATE_PEER_STATUS_SIZE 19U
+/** Length of an experimental update-worker status response. */
+#define VERIFICATION_UPDATE_WORKER_STATUS_SIZE 36U
+/** Length of a persistent update-attempt observation. */
+#define VERIFICATION_UPDATE_ATTEMPT_SIZE 39U
+/** Largest experimental update-worker phase value. */
+#define VERIFICATION_UPDATE_WORKER_PHASE_MAX 13U
+/** Largest persistent update-attempt state value. */
+#define VERIFICATION_UPDATE_ATTEMPT_STATE_MAX 5U
+
+/** Verification-only simulated-update producer operations. */
+enum verification_mock_update_operation {
+	VERIFICATION_MOCK_UPDATE_STATUS,
+	VERIFICATION_MOCK_UPDATE_OFFER,
+	VERIFICATION_MOCK_UPDATE_SUPPLY,
+	VERIFICATION_MOCK_UPDATE_CLEAR,
+};
 
 /** Operations provided by verification images over IFL. */
 enum verification_operation {
@@ -51,6 +71,13 @@ enum verification_operation {
 	VERIFICATION_RESET_FATAL_INJECT = 30,
 	VERIFICATION_RESET_FATAL_STATUS = 31,
 	VERIFICATION_RESET_FATAL_CLEAR = 32,
+	VERIFICATION_MOCK_UPDATE = 33,
+	VERIFICATION_UPDATE_PEER_STATUS = 34,
+	VERIFICATION_UPDATE_WORKER_STATUS = 35,
+	VERIFICATION_UPDATE_WORKER_CANCEL = 36,
+	VERIFICATION_UPDATE_QUIESCE = 37,
+	VERIFICATION_UPDATE_LOCAL_STATUS = 38,
+	VERIFICATION_UPDATE_ATTEMPT_STATUS = 39,
 };
 
 /**
