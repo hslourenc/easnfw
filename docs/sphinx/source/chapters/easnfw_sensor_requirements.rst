@@ -194,21 +194,18 @@ track on an isolated RAM disk.
 
 .. _easnfw_sensor_req_010:
 
-EASNFW-SENSOR-REQ-010: Send a Record to the Simulated Backend
--------------------------------------------------------------
+EASNFW-SENSOR-REQ-010: Send a Record to EASNFW-CLOUD
+----------------------------------------------------
 
 Context
 ^^^^^^^
 
 Version 2 records have a persistent random 128-bit identifier, reused by the
 Record Delivery module across transfer sessions. Existing version 1 records
-remain readable and use a RAM-only transfer identifier. The simulated backend
-retains no cloud copy. The module is scheduled after initial EASNFW-CLOUD
-readiness. Version 1 records and invalid records are retained without automatic
-delivery. Verification images do not automatically deliver product records,
-so verification cases operate only on disposable records. Normal builds have
-no backend, so their delivery attempts fail and product records are retained.
-An external writer must not modify the mounted filesystem.
+remain readable and use a RAM-only transfer identifier. The module is
+scheduled after initial EASNFW-CLOUD readiness. Version 1 records and invalid
+records are retained without automatic delivery. An external writer must not
+modify the mounted filesystem.
 
 Requirement Statement
 ^^^^^^^^^^^^^^^^^^^^^
@@ -217,18 +214,18 @@ When a prepared record delivery is requested, the Record Delivery module shall:
 
 #. validate the record and check its length and CRC against the session
 #. use its persistent identity for version 2 records
-#. send the record in bounded blocks, resuming from the peer's accepted offset
-#. return success only after receiving the simulated completion acknowledgment
+#. send the record to EASNFW-CLOUD in bounded blocks
+#. return success only after EASNFW-CLOUD confirms that the cloud platform
+   stored the record durably
 #. otherwise return an error and retain the record
 #. retain the record after success
 
 When delivery and removal are requested for a version 2 record, the Record
-Delivery module shall remove the record only after receiving the simulated
-completion acknowledgment and confirming its persistent identity.
+Delivery module shall remove the record only after receiving confirmation of
+durable cloud storage and confirming its persistent identity.
 
 After queueing the power-on payload, the Cloud Readiness Thread shall scan
-the product record namespace and, except in verification images, start the
-Record Delivery Thread.
+the product record namespace and start the Record Delivery Thread.
 
 When the Record Delivery Thread finds a valid version 2 product record, it
 shall attempt delivery and removal, retrying failures at the configured polling
@@ -289,7 +286,10 @@ Verification
 
 See :ref:`easnfw_sensor_req_010_test_cases`. Native tests exercise interruption,
 retry, backend restart, lost completion responses and record replacement.
-The board case uses a simulated backend and does not create a cloud copy.
+Verification uses a simulated EASNFW-CLOUD delivery endpoint that creates no
+cloud copy and cannot confirm durable cloud storage. Verification images do
+not automatically deliver product records; board cases use disposable
+records.
 
 .. _easnfw_sensor_req_011:
 
@@ -301,16 +301,16 @@ Context
 
 The power-on payload contains the firmware component, firmware version and
 hardware reset cause in the format described by :ref:`easnfw_cloud_req_005`.
-It is retained in RAM until delivery is acknowledged or the firmware resets.
-Verification builds use a simulated backend that creates no cloud copy.
-Normal builds have no backend and delivery remains pending.
+It is retained in RAM until the cloud platform acknowledges delivery or the
+firmware resets.
 
 Requirement Statement
 ^^^^^^^^^^^^^^^^^^^^^
 
 After observing EASNFW-CLOUD registration and UTC readiness, the EASNFW-SENSOR
 Cloud Readiness Thread shall queue the power-on payload and retry
-delivery at the configured polling interval until acknowledged.
+delivery at the configured polling interval until the cloud platform
+acknowledges it.
 
 Implementation
 ^^^^^^^^^^^^^^
@@ -360,8 +360,8 @@ Verification
 ^^^^^^^^^^^^
 
 See :ref:`easnfw_sensor_req_011_test_cases`. Native tests exercise offline
-delivery and a lost acknowledgment. The board case uses a simulated backend
-and does not create a cloud copy.
+delivery and a lost acknowledgment. Verification uses a simulated delivery
+endpoint that creates no cloud copy.
 
 .. _easnfw_sensor_req_012:
 

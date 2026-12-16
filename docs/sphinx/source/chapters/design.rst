@@ -54,10 +54,10 @@ The main dependency paths are:
        backend. See :ref:`easnfw_cloud_req_002`.
    * - EASNFW-SENSOR acquisition and record delivery
      - Sensor readiness, UTC status from EASNFW-CLOUD, I2S, FAT storage and
-       the IFL simulated-delivery command
-     - A record is locally committed before delivery is attempted. With no
-       normal-image delivery backend, delivery errors leave eligible records
-       on SD storage. See :ref:`easnfw_sensor_req_006`,
+       the verification-only IFL simulated-delivery command
+     - A record is locally committed before delivery is attempted. In the
+       current normal image, the delivery adapter is unavailable, so eligible
+       records remain on SD storage. See :ref:`easnfw_sensor_req_006`,
        :ref:`easnfw_sensor_req_010` and
        :ref:`record_storage_objects`.
    * - Diagnostics and update coordination
@@ -227,6 +227,8 @@ enabled. Common initialization, debug startup and optional update startup
 errors are logged and returned as applicable; the connectivity worker logs
 runtime modem, registration and time-service errors.
 
+.. _design_acquisition_scheduling:
+
 Acquisition, Record Lifecycle and Scheduling
 ============================================
 
@@ -285,18 +287,27 @@ separate ``/SD:/EASNTST`` namespace. Version 2 records include a persistent
 readable but lack this identity. The delivery worker scans product records
 after readiness, retries eligible version 2 records, and retains legacy and
 invalid records. A delivered version 2 record is removed only after a
-simulated completion acknowledgement and identity check. Since the current
-normal image has no delivery backend, it cannot obtain that acknowledgement
-and does not automatically remove product records. This is distinct from
-durable cloud retention: no remote copy or durable-storage confirmation is
-implemented. Filesystem integrity also cannot be guaranteed against external
-card modification, FAT corruption or every power-loss scenario; see
+cloud-platform durable-storage confirmation and identity check. The current
+verification backend can return a simulated completion acknowledgement, but
+does not create a cloud copy or establish durable storage. The normal image's
+current delivery adapter is unavailable, so its product records remain local.
+These are implementation facts; the cloud interface and its external contract
+are described in :ref:`easnfw_sensor_req_010`,
+:ref:`easnfw_cloud_req_004` and :ref:`open_item_cloud_contract`.
+Filesystem integrity also cannot be guaranteed against external card
+modification, FAT corruption or every power-loss scenario; see
 :ref:`record_storage_objects`.
 
 .. _design_record_transfer:
 
 Record Transfer Through EASNFW-CLOUD
 ------------------------------------
+
+The product behavior is delivery of validated records to the cloud platform,
+with local removal gated on its durable-storage confirmation. The external
+transport and service contract remain open; see
+:ref:`open_item_cloud_contract`. The protocol below describes the current
+verification implementation, not a production cloud protocol.
 
 For an eligible version 2 product record, EASNFW-SENSOR first opens and
 validates the file, then computes its length and CRC over the serialized file
@@ -397,8 +408,8 @@ IFL and Inter-Firmware Payloads
 
 IFL is the point-to-point UART protocol between the two firmware images. It
 carries firmware information, connectivity status, sensor stop requests,
-diagnostic context/publication, simulated delivery requests, and (when
-configured) update receiver and quiescence operations. These are IFL
+diagnostic context/publication, verification-only simulated delivery requests,
+and (when configured) update receiver and quiescence operations. These are IFL
 commands/responses, not payloads delivered to a cloud service. The command
 handlers are indexed in :ref:`objects_ifl_command_handlers`; data layouts are
 in :doc:`data_dictionary`, including :ref:`ifl_wire_format`.
@@ -443,11 +454,13 @@ protocol, but do not retain a cloud copy. See
 Firmware Update Lifecycle
 =========================
 
-The update receiver and coordinator implement a staged transfer/trial
-workflow; they do not implement a production cloud update service. The
-simulated candidate source is compiled for verification builds, while the
-normal source adapter is unavailable. The lifecycle and important trust
-boundaries are shown here.
+The product update source is the cloud platform; discovery, authorization and
+download remain part of the external contract in
+:ref:`open_item_cloud_contract`. The following describes the current staged
+transfer/trial workflow: verification builds use a simulated candidate source,
+while the normal source adapter is unavailable. It does not describe a
+production cloud update protocol. The lifecycle and important trust boundaries
+are shown here.
 
 .. uml:: ../diagrams/update_trial_lifecycle.puml
    :caption: Simulated candidate transfer, optional activation and trial resolution.

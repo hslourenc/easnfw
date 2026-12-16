@@ -283,12 +283,16 @@ To use EASNFW-CLI, from the repository root:
    :ref:`section_easnfwcli_usage_set_up_env`;
 #. run the target test case with::
 
-      easnfwcli [COMMON-OPTIONS] [CASE-SPECIFIC-OPTIONS] CASE
+      easnfwcli case [COMMON-OPTIONS] [CASE-SPECIFIC-OPTIONS] CASE
 
    If it is the first time you are running a test case with ``easnfwcli``, or if
    there has been changes to the verification image of EASNFW-SENSOR, use
    ``--common-prep`` to properly build/flash the verification image and store the
    build output somewhere it can be used when firmware restoration is needed.
+
+The ``case`` subcommand is required; the previous invocation without it is no
+longer supported. For on-demand capture and profiling, see
+:ref:`special_verification_commands`.
 
 Currently supported ``CASE`` values:
 
@@ -509,6 +513,66 @@ may leave the result file absent or incomplete. Uploads can produce large
 logs and console output, which may slow a run. Run output can contain firmware
 data, device identifiers, and other sensitive information; handle it
 accordingly. Run directories are ignored by Git.
+
+.. _special_verification_commands:
+
+On-demand Audio and Power Profiling
+-----------------------------------
+
+With an EASNFW-SENSOR verification image running, initialized sensors, mounted
+storage and the correct shell port, run for example::
+
+   easnfwcli special --port /dev/ttyACM0 acquire-audio
+   easnfwcli special --port /dev/ttyACM0 --track-len 5 acquire-audio
+   easnfwcli special --port /dev/ttyACM0 --task acquire-sensor execute-task
+   easnfwcli special --port /dev/ttyACM0 --task store execute-task
+   easnfwcli special --port /dev/ttyACM0 --task acquire-store execute-task
+
+The audio command defaults to 30 seconds; ``--track-len`` accepts a positive
+integer number of seconds subject to record and WAV size limits and available
+storage. Other capture settings come from the running image. Capture also reads
+the environmental sensor. EASNFW-CLOUD connectivity and UTC are not needed:
+the disposable record uses the test-only timestamp 123456 ms, not real UTC.
+The output is a uniquely named mono PCM16 WAV in the current directory. It
+contains the configured sample rate and no environmental metadata. The
+current firmware passes audio through; it does not apply the pending scientific
+algorithm.
+
+The complete record is validated, downloaded in bounded hexadecimal chunks,
+and checked for identity, length and CRC before the WAV is published. Download
+progress is reported, but the 115200-baud serial link makes it slow: a
+30-second track at 48 kHz is 2.88 MB before hex encoding and takes at least
+about eight minutes even without command and logging overhead. Timeouts allow
+for capture duration; free space is required on both the device and PC.
+
+EASNFW-CLI requests removal of its disposable record after saving or if
+capture or transfer fails. If the device disconnects, resets, or cannot close
+or remove the record, cleanup may be unconfirmed and is reported as an error.
+Ownership is lost on reset. Do not delete other records; if cleanup is
+unconfirmed, stop the firmware and inspect the verification-only ``EASNTST``
+directory on the SD card with the filesystem safely unmounted. Remove only
+the known disposable record after verifying its identity, or retain it if
+uncertain. Product records are in a different directory.
+
+For profiling, connect external current and voltage measurement equipment.
+The shell emits ``task_start`` and ``task_end`` events, also printed by
+EASNFW-CLI, around each workload:
+
+* ``acquire-sensor`` reads the environmental sensor and acquires and discards a
+  configured-length audio track without writing a record.
+* ``store`` writes a complete representative record with dummy metadata and
+  zero PCM samples, without reading the sensors.
+* ``acquire-store`` reads the sensors and writes a disposable record using the
+  normal combined acquisition/storage path.
+
+The start event precedes resource setup and the end event follows workload
+completion, including record sync and failure cleanup; removal of a successful
+record occurs after the end event. Serial output, logging, scheduling and other
+firmware activity affect measurements. Events delimit work but do not measure
+power, and isolated workloads are approximations rather than an exact
+decomposition of combined-operation energy. Processing and real cloud
+transmission are not available for profiling; see
+:ref:`open_item_audio_processing` and :ref:`open_item_cloud_contract`.
 
 .. _verification_ifl_diagnostics:
 

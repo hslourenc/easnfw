@@ -55,6 +55,14 @@ static bool fatal_test_active;
 static enum diagnostic_component fatal_test_component;
 static struct error_diagnostic fatal_test_snapshot;
 static bool fatal_snapshot_ready;
+/** Maximum record bytes returned by one special download command. */
+#define SPECIAL_CHUNK_SIZE 256U
+static struct record_reader special_reader;
+static uint32_t special_id;
+static uint32_t special_offset;
+static bool special_active;
+static bool special_reader_open;
+static char special_token[33];
 
 /**
  * @brief Retrieve a verification-only response from EASNFW-CLOUD.
@@ -1071,6 +1079,183 @@ static int record_capture_test(const struct shell *shell, size_t argc, char **ar
 	return respond(shell, "record_capture_test", err, err == 0 ? data : NULL);
 }
 
+/** @brief Report the configuration used by special verification commands. */
+static int special_info(const struct shell *shell, size_t argc, char **argv)
+{
+	char data[64];
+
+	ARG_UNUSED(argv);
+	if (argc != 1) {
+		return respond(shell, "special_info", -EINVAL, NULL);
+	}
+	snprintk(data, sizeof(data), "rate:%u,duration:%u",
+		 CONFIG_EASNFW_AUDIO_SAMPLE_RATE_HZ, CONFIG_EASNFW_TRACK_LEN_SECONDS);
+	return respond(shell, "special_info", 0, data);
+}
+
+/** @brief Close and remove only the record owned by the special operation. */
+static int special_release(void)
+{
+	int err;
+
+	if (!special_active) {
+		return 0;
+	}
+	if (special_reader_open) {
+		err = record_store_reader_close(&special_reader);
+		special_reader_open = false;
+		if (err != 0) {
+			return err;
+		}
+	}
+	err = record_store_verification_remove(special_id);
+	if (err == 0) {
+		special_active = false;
+	}
+	return err;
+}
+
+/** @brief Capture a disposable record and open it for sequential download. */
+static int special_capture(const struct shell *shell, size_t argc, char **argv)
+{
+	struct record_metadata metadata;
+	struct record_metadata actual;
+	unsigned long duration;
+	char *end;
+	char data[96];
+	int cleanup_err = 0;
+	int err;
+
+	uint8_t token[16];
+
+	if (argc != 3 || special_active || argv[1][0] == '-' ||
+	    strlen(argv[2]) != 32U ||
+	    hex2bin(argv[2], 32U, token, sizeof(token)) != sizeof(token)) {
+		return respond(shell, "special_capture", -EINVAL, NULL);
+	}
+	errno = 0;
+	duration = strtoul(argv[1], &end, 10);
+	if (errno != 0 || *argv[1] == '\0' || *end != '\0' ||
+	    duration == 0 || duration > UINT32_MAX) {
+		return respond(shell, "special_capture", -EINVAL, NULL);
+	}
+	memcpy(special_token, argv[2], sizeof(special_token));
+	err = acquisition_verification_run(ACQUISITION_VERIFICATION_CAPTURE, (uint32_t)duration,
+					   &metadata, &cleanup_err);
+	if (err != 0) {
+		if (cleanup_err != 0) {
+			special_id = metadata.id;
+			special_active = true;
+			shell_error(shell, "Incomplete record cleanup failed: %d", cleanup_err);
+		}
+		return respond(shell, "special_capture", err, NULL);
+	}
+	special_id = metadata.id;
+	special_active = true;
+	err = record_store_reader_open(&special_reader, RECORD_STORE_VERIFICATION, special_id,
+				       &actual);
+	if (err == 0) {
+		special_reader_open = true;
+		special_offset = 0;
+		snprintk(data, sizeof(data), "id:%u,rate:%u,audio:%u,length:%u", special_id,
+			 actual.sample_rate_hz, actual.audio_bytes, special_reader.length);
+	} else {
+		cleanup_err = special_release();
+		if (cleanup_err != 0) {
+			shell_error(shell, "Captured record cleanup failed: %d", cleanup_err);
+		}
+	}
+	return respond(shell, "special_capture", err, err == 0 ? data : NULL);
+}
+
+/** @brief Read the next bounded block from the current special record. */
+static int special_read(const struct shell *shell, size_t argc, char **argv)
+{
+	uint8_t bytes[SPECIAL_CHUNK_SIZE];
+	char hex[2U * SPECIAL_CHUNK_SIZE + 1U];
+	char data[2U * SPECIAL_CHUNK_SIZE + 64U];
+	char *end;
+	unsigned long offset;
+	size_t count;
+	int err;
+
+	if (argc != 2 || !special_active || !special_reader_open || argv[1][0] == '-') {
+		return respond(shell, "special_read", -EINVAL, NULL);
+	}
+	errno = 0;
+	offset = strtoul(argv[1], &end, 10);
+	if (errno != 0 || *argv[1] == '\0' || *end != '\0' || offset != special_offset ||
+	    special_reader.remaining == 0) {
+		return respond(shell, "special_read", -EINVAL, NULL);
+	}
+	err = record_store_read(&special_reader, bytes, sizeof(bytes), &count);
+	if (err == 0 && (count == 0 || bin2hex(bytes, count, hex, sizeof(hex)) != 2U * count)) {
+		err = -EIO;
+	}
+	if (err == 0) {
+		snprintk(data, sizeof(data), "id:%u,offset:%u,data:%s", special_id,
+			 special_offset, hex);
+		special_offset += (uint32_t)count;
+	}
+	return respond(shell, "special_read", err, err == 0 ? data : NULL);
+}
+
+/** @brief Release the current special record, if any. */
+static int special_cleanup(const struct shell *shell, size_t argc, char **argv)
+{
+	if (argc != 2 || special_token[0] == '\0' || strcmp(argv[1], special_token) != 0) {
+		return respond(shell, "special_cleanup", -ESTALE, NULL);
+	}
+	return respond(shell, "special_cleanup", special_release(), NULL);
+}
+
+/** @brief Execute an externally measured verification workload. */
+static int special_task(const struct shell *shell, size_t argc, char **argv)
+{
+	struct record_metadata metadata;
+	enum acquisition_verification_task task;
+	uint8_t token[16];
+	int cleanup_err = 0;
+	int err;
+
+	if (argc != 3 || special_active || strlen(argv[2]) != 32U ||
+	    hex2bin(argv[2], 32U, token, sizeof(token)) != sizeof(token)) {
+		return respond(shell, "special_task", -EINVAL, NULL);
+	}
+	if (strcmp(argv[1], "acquire-sensor") == 0) {
+		task = ACQUISITION_VERIFICATION_DISCARD;
+	} else if (strcmp(argv[1], "store") == 0) {
+		task = ACQUISITION_VERIFICATION_STORE;
+	} else if (strcmp(argv[1], "acquire-store") == 0) {
+		task = ACQUISITION_VERIFICATION_CAPTURE;
+	} else {
+		return respond(shell, "special_task", -EINVAL, NULL);
+	}
+	memcpy(special_token, argv[2], sizeof(special_token));
+	shell_print(shell, "EASNFW-CLI:EVT:BEGIN EVTNAME=task_start EVTDATA=%s EASNFW-CLI:EVT:END",
+		    argv[1]);
+	err = acquisition_verification_run(task, CONFIG_EASNFW_TRACK_LEN_SECONDS, &metadata,
+					   &cleanup_err);
+	shell_print(shell, "EASNFW-CLI:EVT:BEGIN EVTNAME=task_end EVTDATA=%s EASNFW-CLI:EVT:END",
+		    argv[1]);
+	if (err != 0 && cleanup_err != 0) {
+		special_id = metadata.id;
+		special_active = true;
+	}
+	if (err == 0 && task != ACQUISITION_VERIFICATION_DISCARD) {
+		cleanup_err = record_store_verification_remove(metadata.id);
+		if (cleanup_err != 0) {
+			special_id = metadata.id;
+			special_active = true;
+			err = cleanup_err;
+		}
+	}
+	if (cleanup_err != 0) {
+		shell_error(shell, "Verification record cleanup failed: %d", cleanup_err);
+	}
+	return respond(shell, "special_task", err, NULL);
+}
+
 /** @brief Exercise a scheduled capture using a disposable record. */
 static int periodic_capture_test(const struct shell *shell, size_t argc, char **argv)
 {
@@ -1769,6 +1954,11 @@ SHELL_CMD_REGISTER(mass_storage_status, NULL, "Check SD filesystem", mass_storag
 SHELL_CMD_REGISTER(record_storage_test, NULL, "Verify disposable record", record_storage_test);
 SHELL_CMD_REGISTER(record_delivery_test, NULL, "Verify simulated record delivery", record_delivery_test);
 SHELL_CMD_REGISTER(record_capture_test, NULL, "Capture disposable record", record_capture_test);
+SHELL_CMD_REGISTER(special_info, NULL, "Report special workload configuration", special_info);
+SHELL_CMD_REGISTER(special_capture, NULL, "Capture record for download", special_capture);
+SHELL_CMD_REGISTER(special_read, NULL, "Read captured record", special_read);
+SHELL_CMD_REGISTER(special_cleanup, NULL, "Remove special record", special_cleanup);
+SHELL_CMD_REGISTER(special_task, NULL, "Run profiling workload", special_task);
 SHELL_CMD_REGISTER(periodic_capture_test, NULL, "Capture a UTC-timestamped disposable record", periodic_capture_test);
 SHELL_CMD_REGISTER(sensors_status, NULL, "Check sensor initialization", sensors_status);
 SHELL_CMD_REGISTER(environment_sample, NULL, "Read environmental sensor", environment_sample);

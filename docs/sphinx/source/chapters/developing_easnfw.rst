@@ -247,6 +247,8 @@ See :ref:`easnfw_cli_usage` for the EASNFW-CLI environment, board cases,
 preparation, output and restoration; :ref:`native_test_usage` for host tests;
 and :ref:`board_fault_injection` for the board fault model. The
 :doc:`verification` chapter also documents EASNFW-SENSOR-SHELL commands.
+It describes :ref:`special_verification_commands` for on-demand WAV capture
+and external power profiling on verification builds.
 EASNFW-CLI uses ``env-cfg/easnfwcli-requirements.txt`` and the version-matched
 SDK's MCUboot imgtool requirements. Cases that flash hardware require the
 correct probe IDs and may replace firmware; read the preparation and

@@ -644,7 +644,7 @@ class TestVerificationCases(unittest.TestCase):
              patch("sys.stderr", new_callable=io.StringIO) as stderr:
             shell = shell_class.return_value
             shell.version.return_value = "1.2.3-test"
-            self.assertEqual(easnfwcli.main([
+            self.assertEqual(easnfwcli.main(["case",
                 "easnfw-common-req-009-tc-001", "--port", "/dev/test",
             ]), 1)
             shell.reset.assert_called_once_with()
@@ -664,7 +664,7 @@ class TestVerificationCases(unittest.TestCase):
                    return_value="0.1.0-official"), \
              patch("verification_cases.run"):
             shell_class.return_value.version.return_value = "0.1.0-official"
-            self.assertEqual(easnfwcli.main([
+            self.assertEqual(easnfwcli.main(["case",
                 verification_cases.SENSOR_FULL_CAPTURE_CASE, "--port", "/dev/test",
             ]), 0)
             shell_class.return_value.version.assert_called_once_with("sensor")
@@ -683,7 +683,7 @@ class TestVerificationCases(unittest.TestCase):
                        return_value="0.1.0-official"), \
                  patch("verification_cases.run"):
                 shell_class.return_value.version.return_value = "0.1.0-official"
-                self.assertEqual(easnfwcli.main([case, "--port", "/dev/test"]), 0)
+                self.assertEqual(easnfwcli.main(["case", case, "--port", "/dev/test"]), 0)
                 shell_class.return_value.version.assert_called_once_with(target)
 
     def test_delivery_case_checks_both_firmware_versions(self):
@@ -697,7 +697,7 @@ class TestVerificationCases(unittest.TestCase):
                    return_value="0.1.0-official"), \
              patch("verification_cases.run"):
             shell_class.return_value.version.return_value = "0.1.0-official"
-            self.assertEqual(easnfwcli.main([
+            self.assertEqual(easnfwcli.main(["case",
                 verification_cases.SENSOR_DELIVERY_CASE, "--port", "/dev/test",
             ]), 0)
             self.assertEqual(shell_class.return_value.version.call_args_list, [
@@ -840,14 +840,14 @@ class TestMain(unittest.TestCase):
 
     def test_cloud_requires_correct_device_id(self):
         with patch("easnfwcli.select_port") as select:
-            result = easnfwcli.main(["--device-id", "123", easnfwcli.CLOUD_CASES[0]])
+            result = easnfwcli.main(["case", "--device-id", "123", easnfwcli.CLOUD_CASES[0]])
         self.assertEqual(result, 1)
         select.assert_not_called()
         self.assertIn("--cloud-device-id", self.report()["error"])
 
     def test_cloud_timeout_default_accounts_for_image_swap(self):
         with patch("easnfwcli.run_single", return_value=(0, None, {})) as run:
-            self.assertEqual(easnfwcli.main([easnfwcli.CLOUD_CASES[0]]), 0)
+            self.assertEqual(easnfwcli.main(["case", easnfwcli.CLOUD_CASES[0]]), 0)
         self.assertEqual(run.call_args.args[0].timeout, 120)
 
     def test_confirmation_case_prepares_selected_candidate(self):
@@ -858,7 +858,7 @@ class TestMain(unittest.TestCase):
                  patch("easnfwcli.serial.Serial"), patch("easnfwcli.Shell"), \
                  patch("easnfwcli.run_case"), \
                  patch("easnfwcli.candidate.prepare") as prepare:
-                result = easnfwcli.main(["--skip-post", case])
+                result = easnfwcli.main(["case", "--skip-post", case])
                 self.assertEqual(result, 0)
                 self.assertEqual(prepare.call_args.args[0],
                                  "startup-failure" if index % 2 == 0 else "valid")
@@ -874,7 +874,7 @@ class TestMain(unittest.TestCase):
              patch("easnfwcli.run_case") as run, \
              patch("easnfwcli.common_post.run_cloud") as post, \
              patch("easnfwcli.candidate.prepare") as prepare:
-            result = easnfwcli.main(["--common-prep", "--cloud-device-id", "456",
+            result = easnfwcli.main(["case", "--common-prep", "--cloud-device-id", "456",
                                      "all-cloud"])
         self.assertEqual(result, 0)
         self.assertEqual([call.args[1] for call in run.call_args_list],
@@ -892,7 +892,7 @@ class TestMain(unittest.TestCase):
              patch("easnfwcli.candidate.prepare") as prepare, \
              patch("easnfwcli.run_case", side_effect=RuntimeError("test failed")), \
              patch("easnfwcli.common_post.run_cloud") as post:
-            result = easnfwcli.main(["--cloud-device-id", "456", easnfwcli.CLOUD_CASES[3]])
+            result = easnfwcli.main(["case", "--cloud-device-id", "456", easnfwcli.CLOUD_CASES[3]])
         self.assertEqual(result, 1)
         self.assertEqual(prepare.call_args.args[0], "valid")
         self.assertEqual(prepare.call_args.kwargs["component"], "cloud")
@@ -948,7 +948,7 @@ class TestMain(unittest.TestCase):
              patch("easnfwcli.common_prepare.baseline_cloud_version",
                    return_value="0.1.0-official"), \
              patch("easnfwcli.common_prepare.flash_cloud", side_effect=flash) as restore:
-            result = easnfwcli.main(["--port", "/dev/test", "--cloud-device-id", "456",
+            result = easnfwcli.main(["case", "--port", "/dev/test", "--cloud-device-id", "456",
                                      "--skip-case-prep", "--image", str(image),
                                      easnfwcli.CLOUD_CASES[3]])
         self.assertEqual(result, 0)
@@ -975,7 +975,7 @@ class TestMain(unittest.TestCase):
              patch("easnfwcli.run_case", side_effect=execute) as run, \
              patch("easnfwcli.common_post.run") as post, \
              patch("easnfwcli.importlib.import_module") as module:
-            result = easnfwcli.main(["--common-prep", "--port", "/dev/test",
+            result = easnfwcli.main(["case", "--common-prep", "--port", "/dev/test",
                                      "--device-id", "123", "all"])
         self.assertEqual(result, 1)
         self.assertEqual([call.args[1] for call in run.call_args_list], list(easnfwcli.CASES))
@@ -1003,7 +1003,7 @@ class TestMain(unittest.TestCase):
              patch("easnfwcli.run_case") as run, \
              patch("easnfwcli.common_post.run") as post, \
              patch("easnfwcli.importlib.import_module") as module:
-            result = easnfwcli.main(["--skip-case-prep", "--skip-post", "all"])
+            result = easnfwcli.main(["case", "--skip-case-prep", "--skip-post", "all"])
         self.assertEqual(result, 0)
         self.assertEqual(run.call_count, 4)
         baseline.assert_not_called()
@@ -1017,7 +1017,7 @@ class TestMain(unittest.TestCase):
                        ["--candidate-version", easnfwcli.CANDIDATE_VERSION]):
             with self.subTest(option=option), patch("sys.stderr", new_callable=io.StringIO) as stderr:
                 with self.assertRaises(SystemExit) as exc:
-                    easnfwcli.main([*option, "all"])
+                    easnfwcli.main(["case", *option, "all"])
                 self.assertEqual(exc.exception.code, 2)
                 self.assertIn("cannot be used with all", stderr.getvalue())
         self.assertEqual(list(Path(self.runs.name).iterdir()), [])
@@ -1026,7 +1026,7 @@ class TestMain(unittest.TestCase):
         with patch("easnfwcli.select_port", return_value="/dev/test"), \
              patch("easnfwcli.common_prepare.prepare", side_effect=RuntimeError("build failed")), \
              patch("easnfwcli.run_case") as run:
-            result = easnfwcli.main(["--common-prep", "--device-id", "123", "all"])
+            result = easnfwcli.main(["case", "--common-prep", "--device-id", "123", "all"])
         self.assertEqual(result, 1)
         run.assert_not_called()
         summary = json.loads((self.suite() / "result.json").read_text())
@@ -1041,7 +1041,7 @@ class TestMain(unittest.TestCase):
              patch("easnfwcli.common_post.run",
                    side_effect=[None, RuntimeError("restoration failed")]), \
              patch("easnfwcli.importlib.import_module"):
-            result = easnfwcli.main(["--device-id", "123", "all"])
+            result = easnfwcli.main(["case", "--device-id", "123", "all"])
         self.assertEqual(result, 1)
         self.assertEqual(run.call_count, 2)
         summary = json.loads((self.suite() / "result.json").read_text())
@@ -1056,7 +1056,7 @@ class TestMain(unittest.TestCase):
              patch("easnfwcli.run_case", side_effect=KeyboardInterrupt) as run, \
              patch("easnfwcli.common_post.run") as post, \
              patch("easnfwcli.importlib.import_module"):
-            result = easnfwcli.main(["--device-id", "123", "all"])
+            result = easnfwcli.main(["case", "--device-id", "123", "all"])
         self.assertEqual(result, 130)
         run.assert_called_once()
         post.assert_called_once()
@@ -1076,7 +1076,7 @@ class TestMain(unittest.TestCase):
              patch("easnfwcli.run_case", side_effect=RuntimeError("test failed")), \
              patch("easnfwcli.common_post.run") as post, \
              patch("easnfwcli.importlib.import_module", return_value=module):
-            result = easnfwcli.main(["--device-id", "123", easnfwcli.CASES[0]])
+            result = easnfwcli.main(["case", "--device-id", "123", easnfwcli.CASES[0]])
         self.assertEqual(result, 1)
         common.assert_not_called()
         module.prepare.assert_called_once()
@@ -1098,7 +1098,7 @@ class TestMain(unittest.TestCase):
              patch("easnfwcli.run_case") as run, \
              patch("easnfwcli.common_post.run") as post, \
              patch("easnfwcli.importlib.import_module") as module:
-            result = easnfwcli.main(["--common-prep", "--skip-case-prep", "--skip-post",
+            result = easnfwcli.main(["case", "--common-prep", "--skip-case-prep", "--skip-post",
                                      "--device-id", "123", easnfwcli.CASES[0]])
         self.assertEqual(result, 0)
         self.assertEqual(common.call_args.args, ("123",))
@@ -1117,7 +1117,7 @@ class TestMain(unittest.TestCase):
 
     def test_device_id_required_before_flash_or_test(self):
         with patch("easnfwcli.select_port") as select, patch("easnfwcli.run_case") as run:
-            result = easnfwcli.main([easnfwcli.CASES[0]])
+            result = easnfwcli.main(["case", easnfwcli.CASES[0]])
         self.assertEqual(result, 1)
         select.assert_not_called()
         run.assert_not_called()
@@ -1129,7 +1129,7 @@ class TestMain(unittest.TestCase):
              patch("easnfwcli.common_prepare.baseline_version"), \
              patch("easnfwcli.run_case") as run, \
              patch("easnfwcli.importlib.import_module", return_value=module):
-            result = easnfwcli.main(["--device-id", "123", easnfwcli.CASES[0]])
+            result = easnfwcli.main(["case", "--device-id", "123", easnfwcli.CASES[0]])
         self.assertEqual(result, 1)
         run.assert_not_called()
         report = self.report()
@@ -1146,7 +1146,7 @@ class TestMain(unittest.TestCase):
              patch("easnfwcli.run_case", side_effect=RuntimeError("case failed")), \
              patch("easnfwcli.common_post.run", side_effect=RuntimeError("restore failed")), \
              patch("easnfwcli.importlib.import_module"):
-            result = easnfwcli.main(["--device-id", "123", easnfwcli.CASES[0]])
+            result = easnfwcli.main(["case", "--device-id", "123", easnfwcli.CASES[0]])
         self.assertEqual(result, 1)
         report = self.report()
         self.assertEqual(report["case_error"], "case failed")
@@ -1192,7 +1192,7 @@ class TestMain(unittest.TestCase):
              patch("easnfwcli.common_prepare.baseline_version", return_value="0.1.0-official"), \
              patch("easnfwcli.common_prepare.flash") as flash, \
              patch("sys.stdout", new_callable=io.StringIO) as stdout:
-            result = easnfwcli.main(["--port", "/dev/test", "--device-id", "123",
+            result = easnfwcli.main(["case", "--port", "/dev/test", "--device-id", "123",
                                      "--skip-case-prep", "--image", str(image),
                                      easnfwcli.CASES[0]])
         self.assertEqual(result, 0)
@@ -1229,7 +1229,7 @@ class TestMain(unittest.TestCase):
              patch("easnfwcli.run_case", side_effect=KeyboardInterrupt), \
              patch("easnfwcli.common_post.run") as post, \
              patch("easnfwcli.importlib.import_module"):
-            result = easnfwcli.main(["--device-id", "123", easnfwcli.CASES[0]])
+            result = easnfwcli.main(["case", "--device-id", "123", easnfwcli.CASES[0]])
         self.assertEqual(result, 130)
         post.assert_called_once()
         report = self.report()
@@ -1240,7 +1240,7 @@ class TestMain(unittest.TestCase):
         with patch("easnfwcli.tempfile.mkdtemp", side_effect=OSError("disk full")), \
              patch("easnfwcli.run_case") as run, \
              patch("sys.stderr", new_callable=io.StringIO) as stderr:
-            result = easnfwcli.main(["--skip-post", easnfwcli.CASES[0]])
+            result = easnfwcli.main(["case", "--skip-post", easnfwcli.CASES[0]])
         self.assertEqual(result, 1)
         run.assert_not_called()
         self.assertIn("cannot create run output: disk full", stderr.getvalue())
@@ -1253,7 +1253,7 @@ class TestMain(unittest.TestCase):
         with patch("easnfwcli.select_port", return_value="/dev/test"), \
              patch("easnfwcli.common_prepare.prepare", side_effect=fail_prepare), \
              patch("sys.stdout", new_callable=io.StringIO) as stdout:
-            result = easnfwcli.main(["--common-prep", "--device-id", "123",
+            result = easnfwcli.main(["case", "--common-prep", "--device-id", "123",
                                      easnfwcli.CASES[0]])
         self.assertEqual(result, 1)
         path = next(Path(self.runs.name).glob("*/common-build.log"))
@@ -1272,7 +1272,7 @@ class TestMain(unittest.TestCase):
              patch("easnfwcli.common_prepare.prepare", side_effect=prepare), \
              patch("easnfwcli.run_case"), \
              patch("sys.stdout", new_callable=io.StringIO) as stdout:
-            result = easnfwcli.main(["--common-prep", "--skip-case-prep", "--skip-post",
+            result = easnfwcli.main(["case", "--common-prep", "--skip-case-prep", "--skip-post",
                                      "--device-id", "123", easnfwcli.CASES[0]])
         self.assertEqual(result, 0)
         for name in ("common-build.log", "common-flash.log"):

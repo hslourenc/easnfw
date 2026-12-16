@@ -1,4 +1,4 @@
-"""Run MCUboot verification cases over EASNFW-SENSOR-SHELL."""
+"""Run verification cases and special workloads over EASNFW-SENSOR-SHELL."""
 
 from __future__ import annotations
 
@@ -6,12 +6,17 @@ import argparse
 import copy
 import importlib
 import json
+import os
 import re
 import shlex
+import struct
 import subprocess
 import sys
 import tempfile
 import time
+import uuid
+import wave
+import zlib
 from datetime import datetime
 from pathlib import Path
 
@@ -40,14 +45,18 @@ RESET_OUTCOME = re.compile(
 )
 ANSI = re.compile(rb"\x1b\[[0-9;?]*[ -/]*[@-~]")
 RUNS = Path(__file__).parent / "runs"
+TASK_EVENT = re.compile(rb"EASNFW-CLI:EVT:BEGIN EVTNAME=task_(?:start|end) "
+                        rb"EVTDATA=[a-z-]+ EASNFW-CLI:EVT:END")
 
 
 class Shell:
-    def __init__(self, port: serial.Serial, timeout: float = 30, transcript=None):
+    def __init__(self, port: serial.Serial, timeout: float = 30, transcript=None,
+                 show_task_events: bool = False):
         self.port = port
         self.timeout = timeout
         self.buffer = b""
         self.transcript = transcript
+        self.show_task_events = show_task_events
 
     def _send(self, command: str) -> None:
         if self.transcript is not None:
@@ -60,6 +69,10 @@ class Shell:
         deadline = time.monotonic() + (self.timeout if timeout is None else timeout)
         while time.monotonic() < deadline:
             self.buffer = ANSI.sub(b"", self.buffer)
+            if self.show_task_events:
+                while event := TASK_EVENT.search(self.buffer):
+                    print(event.group().decode("ascii"), flush=True)
+                    self.buffer = self.buffer[:event.start()] + self.buffer[event.end():]
             match = pattern.search(self.buffer)
             if match:
                 self.buffer = self.buffer[match.end():]
@@ -149,6 +162,146 @@ def select_port(requested: str | None) -> str:
     if len(ports) != 1:
         raise RuntimeError("specify --port when zero or multiple serial ports exist")
     return ports[0]
+
+
+def special_configuration(shell: Shell) -> tuple[int, int]:
+    data = verification_cases.fields(shell.command("special_info"))
+    rate = verification_cases.number(data, "rate")
+    duration = verification_cases.number(data, "duration")
+    if rate <= 0 or duration <= 0:
+        raise RuntimeError("invalid special workload configuration")
+    return rate, duration
+
+
+def download_audio(shell: Shell, duration: int, rate: int, token: str) -> Path:
+    expected_audio = duration * rate * 2
+    if expected_audio > 0xFFFFFFFF - 72 or expected_audio > 0xFFFFFFFF - 36:
+        raise ValueError("track is too long for the record or WAV format")
+    response = verification_cases.fields(shell.command(f"special_capture {duration} {token}"))
+    record_id = verification_cases.number(response, "id")
+    audio = verification_cases.number(response, "audio")
+    length = verification_cases.number(response, "length")
+    if (verification_cases.number(response, "rate") != rate or audio != expected_audio or
+            length != 60 + audio + 12 or not 0 <= record_id <= 0xFFFFFFFF):
+        raise RuntimeError("invalid captured record metadata")
+
+    fd, temporary_name = tempfile.mkstemp(prefix=".easnfw-audio-", suffix=".tmp", dir=".")
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(fd, "w+b") as output:
+            with wave.open(output, "wb") as wav:
+                wav.setnchannels(1)
+                wav.setsampwidth(2)
+                wav.setframerate(rate)
+                offset = 0
+                header = b""
+                tail = b""
+                crc = 0
+                written = 0
+                progress = -1
+                while offset < length:
+                    chunk = verification_cases.fields(shell.command(f"special_read {offset}"))
+                    if (verification_cases.number(chunk, "id") != record_id or
+                            verification_cases.number(chunk, "offset") != offset):
+                        raise RuntimeError("unexpected record chunk identity or offset")
+                    try:
+                        raw = bytes.fromhex(chunk["data"])
+                    except (KeyError, ValueError) as exc:
+                        raise RuntimeError("invalid record chunk encoding") from exc
+                    if not raw or len(raw) > 256 or len(raw) > length - offset:
+                        raise RuntimeError("invalid record chunk length")
+                    offset += len(raw)
+                    if len(header) < 60:
+                        needed = 60 - len(header)
+                        header += raw[:needed]
+                        raw = raw[needed:]
+                        if len(header) == 60:
+                            magic, version, saved_id, saved_rate = struct.unpack_from("<4I", header)
+                            saved_audio, = struct.unpack_from("<I", header, 40)
+                            if (magic, version, saved_id, saved_rate, saved_audio) != (
+                                    0x52534145, 2, record_id, rate, audio):
+                                raise RuntimeError("captured record header is invalid")
+                            crc = zlib.crc32(header)
+                    tail += raw
+                    if len(tail) > 12:
+                        data, tail = tail[:-12], tail[-12:]
+                        written += len(data)
+                        if written > audio:
+                            raise RuntimeError("record contains excess audio")
+                        crc = zlib.crc32(data, crc)
+                        wav.writeframesraw(data)
+                    percent = offset * 10 // length
+                    if percent > progress:
+                        progress = percent
+                        print(f"Download progress: {percent * 10}%.", flush=True)
+                if len(header) != 60 or len(tail) != 12 or written != audio:
+                    raise RuntimeError("record is truncated")
+                magic, saved_length, saved_crc = struct.unpack("<III", tail)
+                if (magic, saved_length, saved_crc) != (0x54494D43, audio, crc):
+                    raise RuntimeError("record footer or CRC is invalid")
+            output.flush()
+            os.fsync(output.fileno())
+        while True:
+            result = Path(f"easnfw-audio-{uuid.uuid4().hex}.wav")
+            try:
+                os.link(temporary, result)
+                break
+            except FileExistsError:
+                continue
+        return result
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def run_special(args) -> int:
+    token = uuid.uuid4().hex
+    try:
+        port_name = select_port(args.port)
+        with serial.Serial(port_name, 115200, timeout=0.1) as port:
+            shell = Shell(port, timeout=30, show_task_events=True)
+            shell.sync()
+            rate, configured_duration = special_configuration(shell)
+            duration = args.track_len if args.special_command == "acquire-audio" else configured_duration
+            shell.timeout = max(120, duration * 3 + 120)
+            started = False
+            try:
+                if args.special_command == "acquire-audio":
+                    if duration * rate * 2 > 0xFFFFFFFF - 72:
+                        raise ValueError("track is too long for the record or WAV format")
+                    print("Capturing audio; serial download may take several minutes.", flush=True)
+                    started = True
+                    result = download_audio(shell, duration, rate, token)
+                    print(f"Saved audio: {result}", flush=True)
+                else:
+                    started = True
+                    shell.command(f"special_task {args.task} {token}")
+                    print(f"Task completed: {args.task}", flush=True)
+            except (OSError, ValueError, RuntimeError, TimeoutError,
+                    serial.SerialException, KeyboardInterrupt) as exc:
+                print(f"ERROR: special operation failed: {exc or 'interrupted'}",
+                      file=sys.stderr, flush=True)
+                raise
+            finally:
+                if started:
+                    shell.timeout = 30
+                    try:
+                        shell.sync()
+                        shell.command(f"special_cleanup {token}")
+                    except (OSError, RuntimeError, TimeoutError, serial.SerialException) as exc:
+                        print(f"ERROR: verification record cleanup is unconfirmed: {exc}",
+                              file=sys.stderr, flush=True)
+                        raise RuntimeError("verification record cleanup is unconfirmed") from exc
+                    except KeyboardInterrupt:
+                        print("ERROR: verification record cleanup is unconfirmed: interrupted",
+                              file=sys.stderr, flush=True)
+                        raise
+        return 0
+    except KeyboardInterrupt:
+        print("ERROR: interrupted", file=sys.stderr)
+        return 130
+    except (OSError, ValueError, RuntimeError, TimeoutError, serial.SerialException) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
 
 
 def check_confirmation(shell: Shell, case: str, original: str, candidate_version: str) -> None:
@@ -710,27 +863,47 @@ def run_all(args, command):
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("case", choices=(*CASES, *CLOUD_CASES, *CONFIRMATION_CASES,
+    subparsers = parser.add_subparsers(dest="mode", required=True)
+    case_parser = subparsers.add_parser("case", help="run verification cases")
+    special_parser = subparsers.add_parser("special", help="run verification utilities")
+    special_parser.add_argument("--port", help="EASNFW-SENSOR shell serial port")
+    special_parser.add_argument("--track-len", type=int, metavar="N",
+                                help="audio duration in seconds (default: 30)")
+    special_parser.add_argument("--task", choices=("acquire-sensor", "store", "acquire-store"))
+    special_parser.add_argument("special_command", choices=("acquire-audio", "execute-task"))
+    case_parser.add_argument("case", choices=(*CASES, *CLOUD_CASES, *CONFIRMATION_CASES,
                                         *automatic_update_cases.CASES,
                                         *verification_cases.CASES,
                                         verification_cases.FAULT_CASE,
                                         "all", "all-cloud", "all-requirements"),
                         type=str.lower)
-    parser.add_argument("--port", help="sensor shell serial port")
-    parser.add_argument("--image", type=Path, help="candidate image binary")
-    parser.add_argument("--candidate-version")
-    parser.add_argument("--timeout", type=float)
-    parser.add_argument("--readiness-timeout", type=float, default=900,
+    case_parser.add_argument("--port", help="sensor shell serial port")
+    case_parser.add_argument("--image", type=Path, help="candidate image binary")
+    case_parser.add_argument("--candidate-version")
+    case_parser.add_argument("--timeout", type=float)
+    case_parser.add_argument("--readiness-timeout", type=float, default=900,
                         help="seconds to wait for LTE and UTC readiness (default: 900)")
-    parser.add_argument("--device-id", help="SENSOR debug probe serial number for flashing")
-    parser.add_argument("--cloud-device-id", help="EASNFW-CLOUD debug probe serial number for flashing")
-    parser.add_argument("--common-prep", action="store_true",
+    case_parser.add_argument("--device-id", help="SENSOR debug probe serial number for flashing")
+    case_parser.add_argument("--cloud-device-id", help="EASNFW-CLOUD debug probe serial number for flashing")
+    case_parser.add_argument("--common-prep", action="store_true",
                         help="build and flash the common verification image")
-    parser.add_argument("--skip-case-prep", action="store_true",
+    case_parser.add_argument("--skip-case-prep", action="store_true",
                         help="use an existing candidate image")
-    parser.add_argument("--skip-post", action="store_true",
+    case_parser.add_argument("--skip-post", action="store_true",
                         help="skip post-execution restoration and checks")
     args = parser.parse_args(argv)
+    if args.mode == "special":
+        if args.track_len is not None and args.track_len <= 0:
+            special_parser.error("--track-len must be positive")
+        if args.special_command == "execute-task" and args.task is None:
+            special_parser.error("--task is required for execute-task")
+        if args.special_command == "execute-task" and args.track_len is not None:
+            special_parser.error("--track-len applies only to acquire-audio")
+        if args.special_command == "acquire-audio" and args.task is not None:
+            special_parser.error("--task applies only to execute-task")
+        if args.track_len is None:
+            args.track_len = 30
+        return run_special(args)
     if args.image is not None or args.candidate_version is not None:
         if args.case in ("all", "all-cloud", "all-requirements"):
             parser.error("--image and --candidate-version cannot be used with all suites")

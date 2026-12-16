@@ -146,7 +146,7 @@ class AutomaticUpdateCasesTest(unittest.TestCase):
 
     def test_cli_dispatches_automatic_case(self):
         with patch("easnfwcli.run_automatic_single", return_value=(0, None, {})) as run:
-            result = easnfwcli.main([automatic_update_cases.CASES[0], "--image", "/tmp/image",
+            result = easnfwcli.main(["case", automatic_update_cases.CASES[0], "--image", "/tmp/image",
                                      "--skip-case-prep", "--skip-post"])
         self.assertEqual(result, 0)
         run.assert_called_once()

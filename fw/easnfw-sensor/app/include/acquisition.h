@@ -21,6 +21,30 @@
 int acquisition_capture(enum record_store_area area, uint64_t utc_ms,
 			uint32_t duration_seconds, struct record_metadata *metadata);
 
+#if defined(CONFIG_EASNFW_IMG_TYPE_VERIF) || defined(CONFIG_ZTEST)
+/** Verification-only workloads; stored records are owned by the current boot. */
+enum acquisition_verification_task {
+	ACQUISITION_VERIFICATION_CAPTURE,
+	ACQUISITION_VERIFICATION_DISCARD,
+	ACQUISITION_VERIFICATION_STORE,
+};
+
+/**
+ * @brief Run a disposable workload using the normal acquisition exclusion.
+ *
+ * A failed workload attempts to remove any record it created.
+ *
+ * @param task Workload to execute.
+ * @param duration_seconds Duration of the audio data.
+ * @param metadata Receives metadata for a successfully stored record.
+ * @param cleanup_error Receives a cleanup error, or zero.
+ * @return 0 on success or a negative error code.
+ */
+int acquisition_verification_run(enum acquisition_verification_task task,
+				 uint32_t duration_seconds, struct record_metadata *metadata,
+				 int *cleanup_error);
+#endif
+
 /**
  * @brief Latch a stop request for the current boot.
  *

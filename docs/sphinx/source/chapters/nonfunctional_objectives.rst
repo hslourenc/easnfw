@@ -11,4 +11,6 @@ well as the power source and operating environment.
 
 Consumption limits and a measurement method have not yet been established.
 This objective is not an acceptance criterion for the current functional test
-cases.
+cases. Verification builds provide acquisition and storage workloads with
+shell event boundaries to support external power profiling; see
+:ref:`special_verification_commands` and :ref:`open_item_nonfunctional_objectives`.

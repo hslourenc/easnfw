@@ -3,6 +3,7 @@
 #include "sensors.h"
 
 #include <errno.h>
+#include <string.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/random/random.h>
@@ -66,19 +67,28 @@ bool acquisition_is_quiescent(void)
 	return result;
 }
 
-int acquisition_capture(enum record_store_area area, uint64_t utc_ms,
-			uint32_t duration_seconds, struct record_metadata *metadata)
+/** Acquisition variants sharing the same exclusion and stop checks. */
+enum capture_mode {
+	CAPTURE_NORMAL,
+	CAPTURE_DISCARD,
+	CAPTURE_DUMMY,
+};
+
+/** @brief Execute an acquisition or verification workload in bounded blocks. */
+static int capture(enum record_store_area area, uint64_t utc_ms, uint32_t duration_seconds,
+		   struct record_metadata *metadata, enum capture_mode mode, int *cleanup_error)
 {
 	struct record_metadata record = {
 		.sample_rate_hz = CONFIG_EASNFW_AUDIO_SAMPLE_RATE_HZ,
 		.utc_ms = utc_ms,
 	};
-	struct record_writer writer;
+	struct record_writer writer = {0};
 	uint64_t total_bytes = (uint64_t)duration_seconds * CONFIG_EASNFW_AUDIO_SAMPLE_RATE_HZ *
 			       sizeof(int16_t);
 	uint32_t remaining;
 	bool writer_open = false;
 	bool audio_running = false;
+	bool record_created = false;
 	k_spinlock_key_t key;
 	int err;
 	int cleanup_err;
@@ -102,38 +112,48 @@ int acquisition_capture(enum record_store_area area, uint64_t utc_ms,
 	}
 	capturing = true;
 	k_spin_unlock(&pause_lock, key);
-	err = sensors_environment_read(&record.environment);
-	if (err != 0) {
-		goto out;
-	}
-	record.audio_bytes = (uint32_t)total_bytes;
-	for (unsigned int attempt = 0; attempt < ACQUISITION_ID_ATTEMPTS; ++attempt) {
-		if (atomic_get(&stop_requested)) {
-			err = -ECANCELED;
-			goto out;
-		}
-		err = sys_csrand_get(&record.id, sizeof(record.id));
+	if (mode != CAPTURE_DUMMY) {
+		err = sensors_environment_read(&record.environment);
 		if (err != 0) {
 			goto out;
 		}
-		err = record_store_begin(&writer, area, &record);
-		if (err != -EEXIST) {
-			break;
+	}
+	record.audio_bytes = (uint32_t)total_bytes;
+	if (mode != CAPTURE_DISCARD) {
+		for (unsigned int attempt = 0; attempt < ACQUISITION_ID_ATTEMPTS; ++attempt) {
+			if (atomic_get(&stop_requested)) {
+				err = -ECANCELED;
+				goto out;
+			}
+			err = sys_csrand_get(&record.id, sizeof(record.id));
+			if (err != 0) {
+				goto out;
+			}
+			err = record_store_begin(&writer, area, &record);
+			/* area is assigned only after the new file has been opened. */
+			record_created = writer.area == RECORD_STORE_VERIFICATION;
+			if (err != -EEXIST) {
+				break;
+			}
 		}
+		if (err != 0) {
+			goto cleanup;
+		}
+		writer_open = true;
 	}
-	if (err != 0) {
-		goto out;
-	}
-	writer_open = true;
 	if (atomic_get(&stop_requested)) {
 		err = -ECANCELED;
 		goto cleanup;
 	}
-	err = sensors_audio_start();
-	if (err != 0) {
-		goto cleanup;
+	if (mode != CAPTURE_DUMMY) {
+		err = sensors_audio_start();
+		if (err != 0) {
+			goto cleanup;
+		}
+		audio_running = true;
+	} else {
+		memset(audio_block, 0, sizeof(audio_block));
 	}
-	audio_running = true;
 	remaining = record.audio_bytes;
 	while (remaining > 0) {
 		size_t count;
@@ -144,25 +164,30 @@ int acquisition_capture(enum record_store_area area, uint64_t utc_ms,
 			err = -ECANCELED;
 			goto cleanup;
 		}
-		err = sensors_audio_read(audio_block, ARRAY_SIZE(audio_block), &count);
-		if (err != 0) {
-			goto cleanup;
-		}
-		if (count != ARRAY_SIZE(audio_block)) {
-			err = -EMSGSIZE;
-			goto cleanup;
+		count = ARRAY_SIZE(audio_block);
+		if (mode != CAPTURE_DUMMY) {
+			err = sensors_audio_read(audio_block, ARRAY_SIZE(audio_block), &count);
+			if (err != 0) {
+				goto cleanup;
+			}
+			if (count != ARRAY_SIZE(audio_block)) {
+				err = -EMSGSIZE;
+				goto cleanup;
+			}
 		}
 		if (atomic_get(&stop_requested)) {
 			err = -ECANCELED;
 			goto cleanup;
 		}
 		used = MIN(count, remaining / sizeof(int16_t));
-		for (size_t i = 0; i < used; ++i) {
-			sys_put_le16((uint16_t)audio_block[i], bytes + i * sizeof(int16_t));
-		}
-		err = record_store_append(&writer, bytes, used * sizeof(int16_t));
-		if (err != 0) {
-			goto cleanup;
+		if (mode != CAPTURE_DISCARD) {
+			for (size_t i = 0; i < used; ++i) {
+				sys_put_le16((uint16_t)audio_block[i], bytes + i * sizeof(int16_t));
+			}
+			err = record_store_append(&writer, bytes, used * sizeof(int16_t));
+			if (err != 0) {
+				goto cleanup;
+			}
 		}
 		remaining -= (uint32_t)(used * sizeof(int16_t));
 	}
@@ -192,6 +217,18 @@ cleanup:
 			LOG_ERR("Failed to close incomplete record: %d", cleanup_err);
 		}
 	}
+#if defined(CONFIG_EASNFW_IMG_TYPE_VERIF) || defined(CONFIG_ZTEST)
+	if (err != 0 && cleanup_error != NULL && record_created) {
+		*cleanup_error = record_store_verification_remove(record.id);
+		if (*cleanup_error != 0) {
+			metadata->id = record.id;
+			LOG_ERR("Failed to remove incomplete verification record: %d", *cleanup_error);
+		}
+	}
+#else
+	ARG_UNUSED(cleanup_error);
+	ARG_UNUSED(record_created);
+#endif
 out:
 	key = k_spin_lock(&pause_lock);
 	capturing = false;
@@ -199,3 +236,38 @@ out:
 	k_mutex_unlock(&acquisition_mutex);
 	return err;
 }
+
+int acquisition_capture(enum record_store_area area, uint64_t utc_ms,
+			uint32_t duration_seconds, struct record_metadata *metadata)
+{
+	return capture(area, utc_ms, duration_seconds, metadata, CAPTURE_NORMAL, NULL);
+}
+
+#if defined(CONFIG_EASNFW_IMG_TYPE_VERIF) || defined(CONFIG_ZTEST)
+int acquisition_verification_run(enum acquisition_verification_task task,
+				 uint32_t duration_seconds, struct record_metadata *metadata,
+				 int *cleanup_error)
+{
+	enum capture_mode mode;
+
+	if (cleanup_error == NULL) {
+		return -EINVAL;
+	}
+	*cleanup_error = 0;
+	switch (task) {
+	case ACQUISITION_VERIFICATION_CAPTURE:
+		mode = CAPTURE_NORMAL;
+		break;
+	case ACQUISITION_VERIFICATION_DISCARD:
+		mode = CAPTURE_DISCARD;
+		break;
+	case ACQUISITION_VERIFICATION_STORE:
+		mode = CAPTURE_DUMMY;
+		break;
+	default:
+		return -EINVAL;
+	}
+	return capture(RECORD_STORE_VERIFICATION, 123456, duration_seconds, metadata, mode,
+		       cleanup_error);
+}
+#endif

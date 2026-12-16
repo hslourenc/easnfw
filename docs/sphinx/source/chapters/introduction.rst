@@ -23,8 +23,9 @@ The intended product functions of EASNFW are:
   pressure and gas resistance (not VOC concentration);
 * processing the acquired audio data; and
 * transmitting the acquired and processed data to a cloud platform. The
-  production cloud backend is not currently implemented; see
-  :doc:`verification` for the verification-only simulated backend status.
+  cloud-platform contract is tracked in :doc:`open_items`; verification
+  builds use a simulated backend to exercise firmware paths without a live
+  service. See :doc:`verification`.
 
 Product Perspective
 -------------------
@@ -58,10 +59,11 @@ Intended Cloud Interface
 ^^^^^^^^^^^^^^^^^^^^^^^^
 
 The intended product interface uses HTTPS over LTE-M through the built-in
-LTE-M modem of nRF9151. The current normal EASNFW-CLOUD build does not send
-data to a cloud service: its backend is unavailable, while
-verification builds use an in-memory simulated backend. See
-:doc:`verification` for its limitations.
+LTE-M modem of nRF9151. The cloud-platform contract is tracked in
+:doc:`open_items`. Verification builds substitute an in-memory simulated
+backend; this verifies firmware behavior against simulated responses but does
+not demonstrate real-platform interoperability or durable storage. See
+:doc:`verification`.
 
 Logging Interfaces
 ^^^^^^^^^^^^^^^^^^
@@ -300,8 +302,7 @@ The record is considered complete only after the expected audio blocks and
 metadata have been written and the commit footer and CRC validate. Records are
 written incrementally, so an interrupted write can leave a recognized
 incomplete file. The intended delivery policy retains complete product records
-until the cloud platform confirms durable storage. The normal EASNFW-CLOUD
-build currently has no backend, so records are retained locally.
+until the cloud platform confirms durable storage.
 
 UART Transfer Frame
 -------------------

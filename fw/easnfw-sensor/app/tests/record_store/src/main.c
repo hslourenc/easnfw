@@ -270,6 +270,55 @@ static int periodic_record_visit(uint32_t id, int result, const struct record_me
 	return 0;
 }
 
+ZTEST(record_store, test_verification_workloads_isolate_storage_and_audio)
+{
+	struct record_metadata metadata;
+	struct record_metadata actual;
+	bool present;
+	int cleanup_err;
+
+	zassert_ok(acquisition_verification_run(ACQUISITION_VERIFICATION_DISCARD, 1, &metadata,
+						&cleanup_err));
+	zassert_ok(cleanup_err);
+	zassert_true(audio_reads > 0);
+	zassert_ok(record_store_has_files(RECORD_STORE_VERIFICATION, &present));
+	zassert_false(present);
+	audio_reads = 0;
+	zassert_ok(acquisition_verification_run(ACQUISITION_VERIFICATION_STORE, 1, &metadata,
+						&cleanup_err));
+	zassert_equal(audio_reads, 0);
+	zassert_ok(record_store_validate(RECORD_STORE_VERIFICATION, metadata.id, &actual));
+	zassert_equal(actual.audio_bytes, CONFIG_EASNFW_AUDIO_SAMPLE_RATE_HZ * 2U);
+	zassert_ok(record_store_verification_remove(metadata.id));
+	zassert_ok(acquisition_verification_run(ACQUISITION_VERIFICATION_CAPTURE, 1, &metadata,
+						&cleanup_err));
+	zassert_true(audio_reads > 0);
+	zassert_ok(record_store_validate(RECORD_STORE_VERIFICATION, metadata.id, &actual));
+	zassert_ok(record_store_verification_remove(metadata.id));
+}
+
+ZTEST(record_store, test_verification_capture_cleans_partial_record)
+{
+	struct record_metadata metadata;
+	bool present;
+	int cleanup_err;
+
+	fail_audio_read = true;
+	zassert_equal(acquisition_verification_run(ACQUISITION_VERIFICATION_CAPTURE, 1,
+						   &metadata, &cleanup_err), -EIO);
+	zassert_ok(cleanup_err);
+	zassert_ok(record_store_has_files(RECORD_STORE_VERIFICATION, &present));
+	zassert_false(present);
+	fail_audio_read = false;
+	write_quota = 0;
+	zassert_equal(acquisition_verification_run(ACQUISITION_VERIFICATION_STORE, 1,
+						   &metadata, &cleanup_err), -ENOSPC);
+	write_quota = -1;
+	zassert_ok(cleanup_err);
+	zassert_ok(record_store_has_files(RECORD_STORE_VERIFICATION, &present));
+	zassert_false(present);
+}
+
 ZTEST(record_store, test_periodic_capture_requires_utc_and_stores_timestamp)
 {
 	struct record_metadata actual = {0};
