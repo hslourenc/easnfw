@@ -41,7 +41,9 @@ static int count_pending(uint32_t id, int result, const struct record_metadata *
 	struct pending_scan *scan = user_data;
 
 	ARG_UNUSED(id);
-	if (result != 0) {
+	if (result == -ENOTSUP) {
+		++scan->legacy;
+	} else if (result != 0) {
 		++scan->invalid;
 	} else if (!metadata->has_stable_id) {
 		++scan->legacy;
@@ -57,7 +59,9 @@ static int select_pending(uint32_t id, int result, const struct record_metadata 
 {
 	struct pending_scan *scan = user_data;
 
-	if (result != 0) {
+	if (result == -ENOTSUP) {
+		++scan->legacy;
+	} else if (result != 0) {
 		++scan->invalid;
 	} else if (!metadata->has_stable_id) {
 		++scan->legacy;
@@ -297,7 +301,12 @@ int record_delivery_process_pending(void)
 {
 	struct pending_scan scan = {0};
 	struct record_delivery session;
-	int err = record_store_scan(RECORD_STORE_PRODUCT, select_pending, &scan);
+	int err = record_store_cleanup_invalid();
+
+	if (err != 0) {
+		return err;
+	}
+	err = record_store_scan(RECORD_STORE_PRODUCT, select_pending, &scan);
 
 	if (err != 0 && !(err == -ECANCELED && scan.eligible != 0)) {
 		return err;
@@ -352,7 +361,10 @@ int record_delivery_start(void)
 	if (!atomic_cas(&delivery_started, 0, 1)) {
 		return -EALREADY;
 	}
-	err = record_store_scan(RECORD_STORE_PRODUCT, count_pending, &scan);
+	err = record_store_cleanup_invalid();
+	if (err == 0) {
+		err = record_store_scan(RECORD_STORE_PRODUCT, count_pending, &scan);
+	}
 	if (err != 0) {
 		atomic_set(&delivery_started, 0);
 		return err;

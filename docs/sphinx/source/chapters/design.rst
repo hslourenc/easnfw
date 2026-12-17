@@ -277,16 +277,17 @@ For each capture, EASNFW-SENSOR reads one environmental sample, starts
 microphone I2S, discards warm-up blocks, converts the upper 16 bits of each
 32-bit I2S word to PCM16, and incrementally writes the record. A successful
 capture writes and syncs a CRC-protected footer. A failed or interrupted
-capture closes but does not delete its incomplete file. A late stop request
+capture closes its incomplete file; later product cleanup may remove it. A late stop request
 cannot interrupt an active I2S read or filesystem operation, and a commit
 already underway may complete.
 
 Product records use ``/SD:/EASNFW``; verification-only records use the
-separate ``/SD:/EASNTST`` namespace. Version 2 records include a persistent
-128-bit identity in the validated record header; version 1 records remain
-readable but lack this identity. The delivery worker scans product records
-after readiness, retries eligible version 2 records, and retains legacy and
-invalid records. A delivered version 2 record is removed only after a
+separate ``/SD:/EASNTST`` namespace. Versions 2 and 3 include a persistent
+128-bit identity; version 1 remains readable but lacks this identity. The
+delivery worker cleans definitively invalid product records after readiness
+and before retrying pending records; update checks also run cleanup before
+counting remaining records. Cleanup retains valid and unsupported files and
+fails on storage errors. A delivered record is removed only after a
 cloud-platform durable-storage confirmation and identity check. The current
 verification backend can return a simulated completion acknowledgement, but
 does not create a cloud copy or establish durable storage. The normal image's
@@ -309,7 +310,7 @@ transport and service contract remain open; see
 :ref:`open_item_cloud_contract`. The protocol below describes the current
 verification implementation, not a production cloud protocol.
 
-For an eligible version 2 product record, EASNFW-SENSOR first opens and
+For an eligible version 2 or 3 product record, EASNFW-SENSOR first opens and
 validates the file, then computes its length and CRC over the serialized file
 from header through audio and commit footer using a bounded
 ``MOCK_DELIVERY_BLOCK_MAX`` buffer (currently 256 bytes). Before sending, it
@@ -339,7 +340,9 @@ EASNFW-CLOUD initializes the Nordic modem library and starts asynchronous
 LTE-M registration. LTE link-control events update a small connectivity state;
 the connectivity thread refreshes registration and requests UTC when
 registered and no valid time is available. The date-time service may use
-cellular time or its configured NTP fallback. The fallback's external time
+cellular time or its configured NTP fallback. The latest synchronization
+event provides a best-effort source for subsequent records; see
+:ref:`limitation_time_source`. The fallback's external time
 servers and lack of authentication are described in
 :ref:`easnfw_cloud_req_002`.
 

@@ -527,16 +527,18 @@ many valid UTF-8 bytes containing the firmware version without a terminating
 NUL, and a four-byte Zephyr hardware-information reset-cause bitmask. Each
 payload length is exactly the version length plus five bytes.
 
-``IFL_CMD_CLOUD_STATUS`` has an empty request and a 15-byte response: a
-one-byte format version (``1``), one-byte registration state, one-byte UTC
+``IFL_CMD_CLOUD_STATUS`` has an empty request and a 16-byte response: a
+one-byte format version (``2``), one-byte registration state, one-byte UTC
 validity flag, a four-byte signed setup error and an eight-byte signed UTC
-timestamp in milliseconds. Multi-byte values are little-endian. When UTC is
-invalid, its timestamp is zero. State values are listed under ``cloud_status``
-in :doc:`verification`.
+timestamp in milliseconds, followed by a one-byte best-effort UTC source:
+0 unknown, 1 modem, 2 NTP or 3 external. Multi-byte values are little-endian.
+When UTC is invalid, its timestamp is zero and its source is unknown. State
+values are listed under ``cloud_status`` in :doc:`verification`.
 
 This format uses COBS framing and extends the pre-refactor protocol with
 response frames, request IDs and ``IFL_CMD_FW_INFO``. Both firmwares must use
-the same format.
+the same format. The version 2 status response is not compatible with the
+earlier 15-byte version 1 response; deploy matching firmware on both devices.
 
 .. _dd_ifl_tx_msgq_data:
 

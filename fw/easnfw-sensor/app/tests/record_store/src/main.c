@@ -29,6 +29,10 @@ static struct fs_mount_t mount_point = {
 };
 static int write_quota = -1;
 static bool fail_close;
+static bool fail_unlink;
+static int read_error;
+static bool replace_after_scan;
+static uint8_t replacement_record[RECORD_STORE_HEADER_SIZE + 4U + RECORD_STORE_FOOTER_SIZE];
 static unsigned int audio_reads;
 static unsigned int audio_stops;
 static unsigned int cancel_after;
@@ -69,6 +73,7 @@ int ifl_cloud_status_get(struct cloud_connectivity_status *status, struct ifl_tx
 	*status = (struct cloud_connectivity_status) {
 		.utc_valid = test_utc_valid,
 		.utc_ms = test_utc_valid ? 1700000000000LL : 0,
+		.utc_source = test_utc_valid ? IFL_UTC_SOURCE_NTP : IFL_UTC_SOURCE_UNKNOWN,
 	};
 	return utc_status_error;
 }
@@ -181,7 +186,37 @@ int sensors_audio_stop(void)
 }
 
 ssize_t __real_fs_write(struct fs_file_t *file, const void *data, size_t length);
+ssize_t __real_fs_read(struct fs_file_t *file, void *data, size_t length);
 int __real_fs_close(struct fs_file_t *file);
+int __real_fs_unlink(const char *path);
+int __real_fs_closedir(struct fs_dir_t *directory);
+
+int __wrap_fs_closedir(struct fs_dir_t *directory)
+{
+	int result = __real_fs_closedir(directory);
+
+	if (result == 0 && replace_after_scan) {
+		struct fs_file_t file;
+
+		replace_after_scan = false;
+		fs_file_t_init(&file);
+		zassert_ok(fs_open(&file, "/SD:/EASNFW/00000002.REC", FS_O_WRITE));
+		zassert_equal(fs_write(&file, replacement_record, sizeof(replacement_record)),
+			      sizeof(replacement_record));
+		zassert_ok(fs_close(&file));
+	}
+	return result;
+}
+
+int __wrap_fs_unlink(const char *path)
+{
+	return fail_unlink ? -EIO : __real_fs_unlink(path);
+}
+
+ssize_t __wrap_fs_read(struct fs_file_t *file, void *data, size_t length)
+{
+	return read_error != 0 ? read_error : __real_fs_read(file, data, length);
+}
 
 int __wrap_fs_close(struct fs_file_t *file)
 {
@@ -242,6 +277,9 @@ static void before(void *fixture)
 	audio_stops = 0;
 	cancel_after = 0;
 	fail_audio_read = false;
+	fail_unlink = false;
+	read_error = 0;
+	replace_after_scan = false;
 	memset(&mock_backend, 0, sizeof(mock_backend));
 	mock_online = true;
 	backend_unavailable = false;
@@ -332,8 +370,114 @@ ZTEST(record_store, test_periodic_capture_requires_utc_and_stores_timestamp)
 	zassert_ok(periodic_acquisition_once(RECORD_STORE_VERIFICATION, &actual));
 	zassert_ok(record_store_scan(RECORD_STORE_VERIFICATION, periodic_record_visit, &actual));
 	zassert_equal(actual.utc_ms, 1700000000000ULL);
+	zassert_equal(actual.utc_source, IFL_UTC_SOURCE_NTP);
+	zassert_equal(actual.algorithm_version, 1U);
+	zassert_not_equal(memcmp(actual.config_fingerprint,
+				 ((uint8_t[RECORD_CONFIG_FINGERPRINT_SIZE]){0}),
+				 RECORD_CONFIG_FINGERPRINT_SIZE), 0);
 	zassert_equal(actual.audio_bytes, 96000U);
 	zassert_ok(record_store_verification_remove(actual.id));
+}
+
+ZTEST(record_store, test_cleanup_retains_valid_and_unsupported_records)
+{
+	struct record_metadata metadata = {
+		.id = 1, .sample_rate_hz = 48000, .utc_ms = 123456, .audio_bytes = 4,
+	};
+	struct record_metadata actual;
+	struct record_writer writer;
+	struct fs_file_t file;
+	struct fs_dirent entry;
+	const uint8_t audio[] = {1, 2, 3, 4};
+	uint8_t unsupported_version[4];
+
+	zassert_ok(record_store_begin(&writer, RECORD_STORE_PRODUCT, &metadata));
+	zassert_ok(record_store_append(&writer, audio, sizeof(audio)));
+	zassert_ok(record_store_finish(&writer));
+	metadata.id = 2;
+	zassert_ok(record_store_begin(&writer, RECORD_STORE_PRODUCT, &metadata));
+	zassert_ok(record_store_abort(&writer));
+	metadata.id = 3;
+	zassert_ok(record_store_begin(&writer, RECORD_STORE_PRODUCT, &metadata));
+	zassert_ok(record_store_append(&writer, audio, sizeof(audio)));
+	zassert_ok(record_store_finish(&writer));
+	sys_put_le32(99U, unsupported_version);
+	fs_file_t_init(&file);
+	zassert_ok(fs_open(&file, "/SD:/EASNFW/00000003.REC", FS_O_WRITE));
+	zassert_ok(fs_seek(&file, 4, FS_SEEK_SET));
+	zassert_equal(fs_write(&file, unsupported_version, sizeof(unsupported_version)),
+		      sizeof(unsupported_version));
+	zassert_ok(fs_close(&file));
+	zassert_equal(record_store_validate(RECORD_STORE_PRODUCT, 3, &actual), -ENOTSUP);
+	metadata.id = 5;
+	zassert_ok(record_store_begin(&writer, RECORD_STORE_PRODUCT, &metadata));
+	zassert_ok(record_store_append(&writer, audio, sizeof(audio)));
+	zassert_ok(record_store_finish(&writer));
+	fs_file_t_init(&file);
+	zassert_ok(fs_open(&file, "/SD:/EASNFW/00000005.REC", FS_O_WRITE));
+	zassert_ok(fs_seek(&file, RECORD_STORE_HEADER_SIZE, FS_SEEK_SET));
+	zassert_equal(fs_write(&file, audio + 1, 1), 1);
+	zassert_ok(fs_close(&file));
+	zassert_equal(record_store_validate(RECORD_STORE_PRODUCT, 5, &actual), -EBADMSG);
+	fs_file_t_init(&file);
+	zassert_ok(fs_open(&file, "/SD:/EASNFW/00000006.REC", FS_O_CREATE | FS_O_WRITE));
+	zassert_equal(fs_write(&file, audio, sizeof(audio)), sizeof(audio));
+	zassert_equal(fs_write(&file, unsupported_version, sizeof(unsupported_version)),
+		      sizeof(unsupported_version));
+	zassert_ok(fs_close(&file));
+	zassert_equal(record_store_validate(RECORD_STORE_PRODUCT, 6, &actual), -ENOTSUP);
+
+	metadata.id = 4;
+	zassert_ok(record_store_begin(&writer, RECORD_STORE_PRODUCT, &metadata));
+	zassert_equal(record_store_cleanup_invalid(), -EBUSY);
+	zassert_ok(record_store_abort(&writer));
+	read_error = -ECANCELED;
+	zassert_equal(record_store_cleanup_invalid(), -ECANCELED);
+	zassert_ok(fs_stat("/SD:/EASNFW/00000002.REC", &entry));
+	read_error = -EBADMSG;
+	zassert_equal(record_store_cleanup_invalid(), -EIO);
+	zassert_ok(fs_stat("/SD:/EASNFW/00000002.REC", &entry));
+	read_error = 0;
+	fail_unlink = true;
+	zassert_equal(record_store_cleanup_invalid(), -EIO);
+	zassert_ok(fs_stat("/SD:/EASNFW/00000002.REC", &entry));
+	fail_unlink = false;
+	zassert_ok(record_store_cleanup_invalid());
+	zassert_ok(record_store_validate(RECORD_STORE_PRODUCT, 1, &actual));
+	zassert_equal(record_store_validate(RECORD_STORE_PRODUCT, 2, &actual), -ENOENT);
+	zassert_equal(record_store_validate(RECORD_STORE_PRODUCT, 3, &actual), -ENOTSUP);
+	zassert_equal(record_store_validate(RECORD_STORE_PRODUCT, 4, &actual), -ENOENT);
+	zassert_equal(record_store_validate(RECORD_STORE_PRODUCT, 5, &actual), -ENOENT);
+	zassert_equal(record_store_validate(RECORD_STORE_PRODUCT, 6, &actual), -ENOTSUP);
+}
+
+ZTEST(record_store, test_cleanup_revalidates_replaced_record)
+{
+	struct record_metadata metadata = {
+		.id = 2, .sample_rate_hz = 48000, .utc_ms = 123456, .audio_bytes = 4,
+	};
+	struct record_writer writer;
+	struct fs_file_t file;
+	const uint8_t audio[] = {1, 2, 3, 4};
+
+	zassert_ok(record_store_begin(&writer, RECORD_STORE_PRODUCT, &metadata));
+	zassert_ok(record_store_append(&writer, audio, sizeof(audio)));
+	zassert_ok(record_store_finish(&writer));
+	fs_file_t_init(&file);
+	zassert_ok(fs_open(&file, "/SD:/EASNFW/00000002.REC", FS_O_READ));
+	zassert_equal(fs_read(&file, replacement_record, sizeof(replacement_record)),
+		      sizeof(replacement_record));
+	zassert_ok(fs_close(&file));
+	fs_file_t_init(&file);
+	zassert_ok(fs_open(&file, "/SD:/EASNFW/00000002.REC", FS_O_WRITE));
+	zassert_ok(fs_seek(&file, RECORD_STORE_HEADER_SIZE, FS_SEEK_SET));
+	zassert_equal(fs_write(&file, audio + 1, 1), 1);
+	zassert_ok(fs_close(&file));
+	zassert_equal(record_store_validate(RECORD_STORE_PRODUCT, 2, &metadata), -EBADMSG);
+	replace_after_scan = true;
+	zassert_ok(record_store_cleanup_invalid());
+	zassert_false(replace_after_scan);
+	zassert_ok(record_store_validate(RECORD_STORE_PRODUCT, 2, &metadata));
 }
 
 ZTEST(record_store, test_persistent_identity_is_reused_and_distinguishes_records)
@@ -428,6 +572,40 @@ ZTEST(record_store, test_version_one_records_remain_readable)
 	zassert_ok(record_store_validate(RECORD_STORE_PRODUCT, 42, &metadata));
 }
 
+ZTEST(record_store, test_version_two_records_remain_readable)
+{
+	uint8_t contents[RECORD_STORE_V2_HEADER_SIZE + 4U + RECORD_STORE_FOOTER_SIZE] = {0};
+	struct record_metadata metadata;
+	struct record_reader reader;
+	struct fs_file_t file;
+	uint32_t crc;
+
+	sys_put_le32(0x52534145U, contents);
+	sys_put_le32(2U, contents + 4);
+	sys_put_le32(42U, contents + 8);
+	sys_put_le32(48000U, contents + 12);
+	sys_put_le32(4U, contents + 40);
+	contents[RECORD_STORE_V1_HEADER_SIZE] = 0x5a;
+	crc = crc32_ieee(contents, RECORD_STORE_V2_HEADER_SIZE + 4U);
+	sys_put_le32(0x54494d43U, contents + RECORD_STORE_V2_HEADER_SIZE + 4U);
+	sys_put_le32(4U, contents + RECORD_STORE_V2_HEADER_SIZE + 8U);
+	sys_put_le32(crc, contents + RECORD_STORE_V2_HEADER_SIZE + 12U);
+	zassert_ok(fs_mkdir("/SD:/EASNFW"));
+	fs_file_t_init(&file);
+	zassert_ok(fs_open(&file, "/SD:/EASNFW/0000002A.REC", FS_O_CREATE | FS_O_WRITE));
+	zassert_equal(fs_write(&file, contents, sizeof(contents)), sizeof(contents));
+	zassert_ok(fs_close(&file));
+	zassert_ok(record_store_reader_open(&reader, RECORD_STORE_PRODUCT, 42, &metadata));
+	zassert_equal(reader.length, sizeof(contents));
+	zassert_true(metadata.has_stable_id);
+	zassert_equal(metadata.stable_id[0], 0x5a);
+	zassert_equal(metadata.format_version, 2U);
+	zassert_equal(metadata.utc_source, IFL_UTC_SOURCE_UNKNOWN);
+	zassert_ok(record_store_reader_close(&reader));
+	zassert_ok(record_store_cleanup_invalid());
+	zassert_ok(record_store_validate(RECORD_STORE_PRODUCT, 42, &metadata));
+}
+
 ZTEST(record_store, test_pending_product_records_retry_and_remove_after_acknowledgment)
 {
 	struct record_metadata metadata = {
@@ -490,6 +668,7 @@ ZTEST(record_store, test_record_presence_requires_a_mounted_store)
 	present = true;
 	zassert_equal(record_store_has_files(RECORD_STORE_PRODUCT, &present), -ENODEV);
 	zassert_true(present);
+	zassert_equal(record_store_cleanup_invalid(), -ENODEV);
 	zassert_ok(update_quiesce_acquire(update_session, UPDATE_QUIESCE_MAX_LEASE_MS));
 	zassert_ok(update_quiesce_scan(update_session));
 	for (int i = 0; i < 500; ++i) {
@@ -645,6 +824,10 @@ ZTEST(record_store, test_update_pause_protocol)
 	zassert_ok(record_store_begin(&writer, RECORD_STORE_PRODUCT, &metadata));
 	zassert_ok(record_store_append(&writer, audio, sizeof(audio)));
 	zassert_ok(record_store_finish(&writer));
+	metadata.id = 43;
+	zassert_ok(record_store_begin(&writer, RECORD_STORE_PRODUCT, &metadata));
+	zassert_ok(record_store_abort(&writer));
+	metadata.id = 42;
 	zassert_ok(record_store_scan(RECORD_STORE_PRODUCT, reboot_during_scan, NULL));
 	{
 		struct record_reader reader;
@@ -689,8 +872,29 @@ ZTEST(record_store, test_update_pause_protocol)
 	zassert_true(status.scan_complete);
 	zassert_ok(status.scan_error);
 	zassert_true(status.records_present);
+	{
+		struct fs_dirent entry;
+
+		zassert_equal(fs_stat("/SD:/EASNFW/0000002B.REC", &entry), -ENOENT);
+	}
 	zassert_equal(fw_receiver_reboot_guard(update_session), -EAGAIN);
 	zassert_ok(record_delivery_process_pending());
+	metadata.id = 44;
+	zassert_ok(record_store_begin(&writer, RECORD_STORE_PRODUCT, &metadata));
+	zassert_ok(record_store_abort(&writer));
+	fail_unlink = true;
+	zassert_ok(update_quiesce_scan(update_session));
+	for (int i = 0; i < 500; ++i) {
+		zassert_ok(update_quiesce_get(update_session, &status));
+		if (status.scan_complete) {
+			break;
+		}
+		k_sleep(K_MSEC(2));
+	}
+	zassert_true(status.scan_complete);
+	zassert_equal(status.scan_error, -EIO);
+	zassert_equal(fw_receiver_reboot_guard(update_session), -EIO);
+	fail_unlink = false;
 	zassert_ok(update_quiesce_scan(update_session));
 	for (int i = 0; i < 500; ++i) {
 		zassert_ok(update_quiesce_get(update_session, &status));
@@ -1036,10 +1240,14 @@ ZTEST(record_store, test_z_close_failure_prevents_further_operations)
 	struct record_writer writer;
 	struct record_reader reader;
 	struct scan_results results = {0};
+	struct fs_dirent entry;
 
 	zassert_ok(record_store_begin(&writer, RECORD_STORE_PRODUCT, &metadata));
+	zassert_ok(record_store_abort(&writer));
 	fail_close = true;
-	zassert_equal(record_store_abort(&writer), -EIO);
+	zassert_equal(record_store_validate(RECORD_STORE_PRODUCT, 5, &metadata), -EIO);
+	zassert_equal(record_store_cleanup_invalid(), -EIO);
+	zassert_ok(fs_stat("/SD:/EASNFW/00000005.REC", &entry));
 	zassert_equal(record_store_begin(&writer, RECORD_STORE_PRODUCT, &metadata), -EIO);
 	zassert_equal(record_store_validate(RECORD_STORE_PRODUCT, 5, &metadata), -EIO);
 	zassert_equal(record_store_reader_open(&reader, RECORD_STORE_PRODUCT, 5, &metadata), -EIO);

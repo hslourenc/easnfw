@@ -22,6 +22,8 @@ static struct k_spinlock pause_lock;
 static bool paused;
 static bool capturing;
 static int16_t audio_block[CONFIG_EASNFW_AUDIO_SAMPLES_PER_BLOCK];
+/** Revision 1 is the PCM16 pass-through placeholder. */
+#define ACQUISITION_ALGORITHM_VERSION 1U
 
 void acquisition_stop(void)
 {
@@ -75,12 +77,15 @@ enum capture_mode {
 };
 
 /** @brief Execute an acquisition or verification workload in bounded blocks. */
-static int capture(enum record_store_area area, uint64_t utc_ms, uint32_t duration_seconds,
-		   struct record_metadata *metadata, enum capture_mode mode, int *cleanup_error)
+static int capture(enum record_store_area area, uint64_t utc_ms, enum ifl_utc_source utc_source,
+		   uint32_t duration_seconds, struct record_metadata *metadata,
+		   enum capture_mode mode, int *cleanup_error)
 {
 	struct record_metadata record = {
 		.sample_rate_hz = CONFIG_EASNFW_AUDIO_SAMPLE_RATE_HZ,
 		.utc_ms = utc_ms,
+		.utc_source = utc_source,
+		.algorithm_version = ACQUISITION_ALGORITHM_VERSION,
 	};
 	struct record_writer writer = {0};
 	uint64_t total_bytes = (uint64_t)duration_seconds * CONFIG_EASNFW_AUDIO_SAMPLE_RATE_HZ *
@@ -95,6 +100,13 @@ static int capture(enum record_store_area area, uint64_t utc_ms, uint32_t durati
 
 	if (metadata == NULL || duration_seconds == 0 ||
 	    total_bytes > UINT32_MAX - RECORD_STORE_HEADER_SIZE - RECORD_STORE_FOOTER_SIZE) {
+		return -EINVAL;
+	}
+	if (hex2bin(EASNFW_ACQUISITION_CONFIG_FINGERPRINT,
+		    sizeof(EASNFW_ACQUISITION_CONFIG_FINGERPRINT) - 1U,
+		    record.config_fingerprint, sizeof(record.config_fingerprint)) !=
+	    sizeof(record.config_fingerprint)) {
+		LOG_ERR("Invalid acquisition configuration fingerprint");
 		return -EINVAL;
 	}
 	if (k_mutex_lock(&acquisition_mutex, K_NO_WAIT) != 0) {
@@ -240,7 +252,15 @@ out:
 int acquisition_capture(enum record_store_area area, uint64_t utc_ms,
 			uint32_t duration_seconds, struct record_metadata *metadata)
 {
-	return capture(area, utc_ms, duration_seconds, metadata, CAPTURE_NORMAL, NULL);
+	return acquisition_capture_with_source(area, utc_ms, IFL_UTC_SOURCE_UNKNOWN,
+					       duration_seconds, metadata);
+}
+
+int acquisition_capture_with_source(enum record_store_area area, uint64_t utc_ms,
+				    enum ifl_utc_source utc_source, uint32_t duration_seconds,
+				    struct record_metadata *metadata)
+{
+	return capture(area, utc_ms, utc_source, duration_seconds, metadata, CAPTURE_NORMAL, NULL);
 }
 
 #if defined(CONFIG_EASNFW_IMG_TYPE_VERIF) || defined(CONFIG_ZTEST)
@@ -267,7 +287,7 @@ int acquisition_verification_run(enum acquisition_verification_task task,
 	default:
 		return -EINVAL;
 	}
-	return capture(RECORD_STORE_VERIFICATION, 123456, duration_seconds, metadata, mode,
-		       cleanup_error);
+	return capture(RECORD_STORE_VERIFICATION, 123456, IFL_UTC_SOURCE_UNKNOWN, duration_seconds,
+		       metadata, mode, cleanup_error);
 }
 #endif

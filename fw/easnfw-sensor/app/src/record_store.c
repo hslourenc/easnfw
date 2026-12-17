@@ -24,7 +24,7 @@ LOG_MODULE_REGISTER(easnfw_record_store, LOG_LEVEL_INF);
 #define RECORD_FOOTER_SIZE RECORD_STORE_FOOTER_SIZE
 /** Versioned record and commit markers. */
 #define RECORD_MAGIC 0x52534145U
-#define RECORD_VERSION 2U
+#define RECORD_VERSION 3U
 #define RECORD_COMMIT_MAGIC 0x54494d43U
 
 K_MUTEX_DEFINE(record_mutex);
@@ -72,6 +72,7 @@ static int ensure_directory(const char *directory)
 
 static void encode_header(const struct record_metadata *metadata, uint8_t *header)
 {
+	memset(header, 0, RECORD_HEADER_SIZE);
 	sys_put_le32(RECORD_MAGIC, header);
 	sys_put_le32(RECORD_VERSION, header + 4);
 	sys_put_le32(metadata->id, header + 8);
@@ -83,6 +84,12 @@ static void encode_header(const struct record_metadata *metadata, uint8_t *heade
 	sys_put_le32(metadata->environment.gas_resistance_ohms, header + 36);
 	sys_put_le32(metadata->audio_bytes, header + 40);
 	memcpy(header + RECORD_STORE_V1_HEADER_SIZE, metadata->stable_id, RECORD_STORE_ID_SIZE);
+	memcpy(header + RECORD_STORE_V2_HEADER_SIZE, metadata->config_fingerprint,
+	       RECORD_CONFIG_FINGERPRINT_SIZE);
+	sys_put_le32(metadata->algorithm_version,
+		     header + RECORD_STORE_V2_HEADER_SIZE + RECORD_CONFIG_FINGERPRINT_SIZE);
+	header[RECORD_STORE_V2_HEADER_SIZE + RECORD_CONFIG_FINGERPRINT_SIZE + 4U] =
+		(uint8_t)metadata->utc_source;
 }
 
 static int decode_header(const uint8_t *header, uint32_t id, struct record_metadata *metadata)
@@ -90,12 +97,15 @@ static int decode_header(const uint8_t *header, uint32_t id, struct record_metad
 	struct record_metadata result = {0};
 	uint32_t version = sys_get_le32(header + 4);
 
-	if (sys_get_le32(header) != RECORD_MAGIC || (version != 1U && version != RECORD_VERSION) ||
-	    sys_get_le32(header + 8) != id) {
+	if (version != 1U && version != 2U && version != RECORD_VERSION) {
+		return -ENOTSUP;
+	}
+	if (sys_get_le32(header) != RECORD_MAGIC || sys_get_le32(header + 8) != id) {
 		return -EBADMSG;
 	}
 	result = (struct record_metadata) {
 		.id = id,
+		.format_version = version,
 		.sample_rate_hz = sys_get_le32(header + 12),
 		.utc_ms = sys_get_le64(header + 16),
 		.environment = {
@@ -106,12 +116,24 @@ static int decode_header(const uint8_t *header, uint32_t id, struct record_metad
 		},
 		.audio_bytes = sys_get_le32(header + 40),
 	};
-	if (version == RECORD_VERSION) {
+	if (version >= 2U) {
 		result.has_stable_id = true;
 		memcpy(result.stable_id, header + RECORD_STORE_V1_HEADER_SIZE, RECORD_STORE_ID_SIZE);
 	}
+	if (version == RECORD_VERSION) {
+		memcpy(result.config_fingerprint, header + RECORD_STORE_V2_HEADER_SIZE,
+		       RECORD_CONFIG_FINGERPRINT_SIZE);
+		result.algorithm_version = sys_get_le32(header + RECORD_STORE_V2_HEADER_SIZE +
+							RECORD_CONFIG_FINGERPRINT_SIZE);
+		result.utc_source = header[RECORD_STORE_V2_HEADER_SIZE +
+					   RECORD_CONFIG_FINGERPRINT_SIZE + 4U];
+		if (result.utc_source > IFL_UTC_SOURCE_EXTERNAL) {
+			return -EBADMSG;
+		}
+	}
 	if (result.sample_rate_hz == 0 || result.audio_bytes == 0 ||
 	    result.audio_bytes > UINT32_MAX - (version == RECORD_VERSION ? RECORD_HEADER_SIZE :
+					       version == 2U ? RECORD_STORE_V2_HEADER_SIZE :
 					       RECORD_STORE_V1_HEADER_SIZE) - RECORD_FOOTER_SIZE ||
 	    (result.audio_bytes & 1U) != 0) {
 		return -EBADMSG;
@@ -161,7 +183,9 @@ int record_store_begin(struct record_writer *writer, enum record_store_area area
 	if (writer == NULL || metadata == NULL || directory == NULL || metadata->sample_rate_hz == 0 ||
 	    metadata->audio_bytes == 0 ||
 	    metadata->audio_bytes > UINT32_MAX - RECORD_HEADER_SIZE - RECORD_FOOTER_SIZE ||
-	    (metadata->audio_bytes & 1U) != 0) {
+	    (metadata->audio_bytes & 1U) != 0 ||
+	    metadata->utc_source < IFL_UTC_SOURCE_UNKNOWN ||
+	    metadata->utc_source > IFL_UTC_SOURCE_EXTERNAL) {
 		return -EINVAL;
 	}
 	k_mutex_lock(&record_mutex, K_FOREVER);
@@ -193,6 +217,7 @@ int record_store_begin(struct record_writer *writer, enum record_store_area area
 		goto out;
 	}
 	writer->metadata = *metadata;
+	writer->metadata.format_version = RECORD_VERSION;
 	err = sys_csrand_get(writer->metadata.stable_id, sizeof(writer->metadata.stable_id));
 	if (err != 0) {
 		goto out;
@@ -286,13 +311,23 @@ int record_store_abort(struct record_writer *writer)
 	return err;
 }
 
+/** @brief Keep filesystem failures distinct from format classifications. */
+static int validation_fs_error(int err)
+{
+	if (err == -EBADMSG || err == -ENOTSUP) {
+		LOG_ERR("Filesystem returned ambiguous validation error: %d", err);
+		return -EIO;
+	}
+	return err;
+}
+
 static int read_exact(struct fs_file_t *file, uint8_t *data, size_t length)
 {
 	while (length > 0) {
 		ssize_t count = fs_read(file, data, length);
 
 		if (count < 0) {
-			return (int)count;
+			return validation_fs_error((int)count);
 		}
 		if (count == 0) {
 			return -EBADMSG;
@@ -334,23 +369,34 @@ int record_store_validate(enum record_store_area area, uint32_t id,
 	}
 	err = fs_stat(path, &entry);
 	if (err != 0) {
+		err = validation_fs_error(err);
 		goto out;
 	}
-	if (entry.type != FS_DIR_ENTRY_FILE ||
-	    entry.size < RECORD_STORE_V1_HEADER_SIZE + RECORD_FOOTER_SIZE) {
+	if (entry.type != FS_DIR_ENTRY_FILE) {
 		err = -EBADMSG;
 		goto out;
 	}
 	fs_file_t_init(&file);
 	err = fs_open(&file, path, FS_O_READ);
 	if (err != 0) {
+		err = validation_fs_error(err);
 		goto out;
 	}
-	err = read_exact(&file, buffer, RECORD_STORE_V1_HEADER_SIZE);
+	err = read_exact(&file, buffer, 8U);
+	if (err == 0 && sys_get_le32(buffer + 4) != 1U &&
+	    sys_get_le32(buffer + 4) != 2U && sys_get_le32(buffer + 4) != RECORD_VERSION) {
+		err = -ENOTSUP;
+	}
+	if (err == 0) {
+		err = read_exact(&file, buffer + 8U, RECORD_STORE_V1_HEADER_SIZE - 8U);
+	}
 	header_size = RECORD_STORE_V1_HEADER_SIZE;
-	if (err == 0 && sys_get_le32(buffer + 4) == RECORD_VERSION) {
-		header_size = RECORD_HEADER_SIZE;
-		err = read_exact(&file, buffer + RECORD_STORE_V1_HEADER_SIZE, RECORD_STORE_ID_SIZE);
+	if (err == 0 && (sys_get_le32(buffer + 4) == 2U ||
+			 sys_get_le32(buffer + 4) == RECORD_VERSION)) {
+		header_size = sys_get_le32(buffer + 4) == 2U ? RECORD_STORE_V2_HEADER_SIZE :
+							       RECORD_HEADER_SIZE;
+		err = read_exact(&file, buffer + RECORD_STORE_V1_HEADER_SIZE,
+				 header_size - RECORD_STORE_V1_HEADER_SIZE);
 	}
 	if (err == 0) {
 		err = decode_header(buffer, id, &result);
@@ -383,11 +429,8 @@ int record_store_validate(enum record_store_area area, uint32_t id,
 	close_err = fs_close(&file);
 	if (close_err != 0) {
 		storage_unavailable = true;
-	}
-	if (err == 0) {
-		err = close_err;
-	} else if (close_err != 0) {
-		LOG_ERR("Failed to close record after validation error: %d", close_err);
+		err = validation_fs_error(close_err);
+		LOG_ERR("Failed to close record after validation: %d", close_err);
 	}
 	if (err == 0) {
 		*metadata = result;
@@ -425,7 +468,8 @@ int record_store_reader_open(struct record_reader *reader, enum record_store_are
 	fs_file_t_init(&reader->file);
 	err = fs_open(&reader->file, path, FS_O_READ);
 	if (err == 0) {
-		reader->length = (result.has_stable_id ? RECORD_HEADER_SIZE :
+		reader->length = (result.format_version == RECORD_VERSION ? RECORD_HEADER_SIZE :
+				  result.format_version == 2U ? RECORD_STORE_V2_HEADER_SIZE :
 				  RECORD_STORE_V1_HEADER_SIZE) +
 				 result.audio_bytes + RECORD_FOOTER_SIZE;
 		reader->remaining = reader->length;
@@ -607,7 +651,13 @@ int record_store_scan(enum record_store_area area, record_store_visit_fn visit, 
 	k_mutex_lock(&record_mutex, K_FOREVER);
 	err = storage_unavailable ? -EIO : fs_stat(path, &entry);
 	if (err == -ENOENT) {
-		err = 0;
+		struct fs_statvfs filesystem;
+
+		/* Distinguish an empty store from a missing mount. */
+		err = fs_statvfs(RECORD_MOUNT_POINT, &filesystem);
+		if (err == -ENOENT) {
+			err = -ENODEV;
+		}
 		goto open_out;
 	}
 	if (err != 0) {
@@ -646,7 +696,7 @@ open_out:
 			continue;
 		}
 		result = record_store_validate(area, id, &metadata);
-		if (result != 0 && result != -EBADMSG) {
+		if (result != 0 && result != -EBADMSG && result != -ENOTSUP) {
 			err = result;
 			break;
 		}
@@ -668,6 +718,71 @@ open_out:
 		LOG_ERR("Failed to close record directory: %d", close_err);
 	}
 	return err;
+}
+
+/** Selected candidate and indication that the callback stopped the scan. */
+struct cleanup_selection {
+	uint32_t id;
+	bool found;
+};
+
+/** @brief Select one invalid record without modifying an open directory. */
+static int select_invalid(uint32_t id, int result, const struct record_metadata *metadata,
+			  void *user_data)
+{
+	struct cleanup_selection *selected = user_data;
+
+	ARG_UNUSED(metadata);
+	if (result == -EBADMSG) {
+		selected->id = id;
+		selected->found = true;
+		return -ECANCELED;
+	}
+	return 0;
+}
+
+int record_store_cleanup_invalid(void)
+{
+	struct record_metadata metadata;
+	char path[RECORD_PATH_SIZE];
+	int err;
+
+	for (;;) {
+		struct cleanup_selection selected = {0};
+
+		err = record_store_scan(RECORD_STORE_PRODUCT, select_invalid, &selected);
+		if (err != -ECANCELED || !selected.found) {
+			if (err != 0) {
+				LOG_ERR("Failed to scan product records for cleanup: %d", err);
+			}
+			return err;
+		}
+		k_mutex_lock(&record_mutex, K_FOREVER);
+		if (storage_unavailable) {
+			err = -EIO;
+		} else if (active_writer != NULL || active_reader != NULL || active_scans != 0U) {
+			err = -EBUSY;
+		} else {
+			err = record_store_validate(RECORD_STORE_PRODUCT, selected.id, &metadata);
+			if (err == -EBADMSG && !storage_unavailable) {
+				record_path(RECORD_DIRECTORY, selected.id, path, sizeof(path));
+				err = fs_unlink(path);
+				if (err == 0) {
+					LOG_WRN("Removed invalid product record %08" PRIx32,
+						selected.id);
+				}
+			} else if (err == 0 || err == -ENOTSUP || err == -ENOENT) {
+				/* The file changed after the directory scan. */
+				err = 0;
+			}
+		}
+		k_mutex_unlock(&record_mutex);
+		if (err != 0) {
+			LOG_ERR("Failed to clean invalid product record %08" PRIx32 ": %d",
+				selected.id, err);
+			return err;
+		}
+	}
 }
 
 int record_store_reboot_lock(void)

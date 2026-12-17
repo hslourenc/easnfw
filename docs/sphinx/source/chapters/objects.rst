@@ -86,15 +86,40 @@ Record Storage
 
 The record storage interface writes records incrementally under
 ``/SD:/EASNFW``. A record contains versioned metadata, PCM16 bytes and a
-commit footer with a CRC. New version 2 records include a random 128-bit
-identity in their CRC-protected header. Version 1 records remain readable
-but have no persistent identity. A scan reports both valid records and recognized
-incomplete or invalid records; it does not delete them. After initial
-EASNFW-CLOUD readiness, the delivery worker scans for pending version 2
-records. Normal builds have no backend, so delivery fails and records remain
-on the card. Verification images do not automatically deliver product
-records; their simulated backend creates no cloud copy. Version 1 and invalid
-records are also retained.
+commit footer with a CRC. New version 3 records include a random 128-bit
+identity, acquisition configuration fingerprint, processing revision and
+best-effort UTC source in their CRC-protected header. Versions 1 and 2 remain
+readable; version 1 has no persistent identity. A scan reports valid, invalid
+and unsupported records without modifying them. A separate cleanup removes
+definitively invalid product records after closing the scan and revalidating
+under storage exclusion. It retains valid and unsupported records and reports
+filesystem errors. After initial EASNFW-CLOUD readiness, the delivery worker
+cleans up invalid product records and scans for pending records with persistent
+identities. Normal builds have no backend, so valid records remain on the
+card. Verification images do not automatically deliver product records; their
+simulated backend creates no cloud copy.
+
+The version 3 header is 100 bytes, followed by little-endian PCM16 audio and a
+12-byte commit footer. Offsets 0–59 retain the version 2 fields. Bytes 60–91
+hold the raw SHA-256 configuration fingerprint; bytes 92–95 hold the
+little-endian processing revision; byte 96 holds the UTC source (0 unknown,
+1 modem, 2 NTP, 3 external); bytes 97–99 are reserved. The footer records
+the audio length and the CRC32 over the header and audio. Audio byte length
+and sample rate specify the actual capture duration, independently of the
+configured duration.
+
+The fingerprint schema is ``easnfw-acquisition-v1``. CMake writes its exact
+UTF-8 input to ``acquisition-config-v1.txt`` in the application build
+directory and prints its SHA-256 at configuration time. It consists of the
+schema name and then the ordered ``CONFIG_...=value`` lines defined in
+``fw/easnfw-sensor/app/acquisition_config.cmake``, each terminated by a
+line feed; disabled or undefined values are empty. These lines cover audio
+sample rate and block size, track duration and interval, and BME680
+oversampling, filter and heater settings. Preserve this file with the build
+artifacts to map a fingerprint to its settings; its SHA-256 reproduces the
+recorded bytes. It does not encode arbitrary source, SDK or hardware changes.
+Processing revision 1 identifies the current PCM16 pass-through; update the
+revision when the processing algorithm changes.
 
 Verification builds use a separate ``/SD:/EASNTST`` namespace. Verification
 cleanup removes only a file created by that boot; a reset or cleanup failure
@@ -146,12 +171,12 @@ the production cloud path exists.
      - EASNFW-SENSOR stores versioned local records containing acquisition
        metadata, environmental measurements and PCM16 audio, followed by a
        CRC-protected commit footer. Product records are under
-       ``/SD:/EASNFW``. Version 2 includes a stable 128-bit identity; version
-       1 remains readable. See :ref:`record_storage_objects` and
+       ``/SD:/EASNFW``. Versions 2 and 3 include a stable 128-bit identity;
+       version 1 remains readable. See :ref:`record_storage_objects` and
        :ref:`easnfw_sensor_req_006`.
      - The firmware does not serialize or send a production cloud-record
-       payload. A product record is not removed in normal builds because no
-       delivery acknowledgement is available. The simulated verification
+       payload. Valid product records are not removed in normal builds because
+       no delivery acknowledgement is available. The simulated verification
        protocol does not create remote storage. Durable cloud retention is
        therefore an intended platform outcome, not behavior established by
        this implementation. The actual IFL chunk flow is described in
@@ -171,8 +196,8 @@ the production cloud path exists.
        establish that a remote diagnostic was stored.
    * - Connectivity status and UTC
      - EASNFW-CLOUD returns an IFL status response containing LTE registration
-       state, the latest modem setup error, UTC validity and UTC milliseconds
-       when available. It is queried by EASNFW-SENSOR, not uploaded as a
+       state, the latest modem setup error, UTC validity, UTC milliseconds and
+       the best-effort synchronization source when available. It is queried by EASNFW-SENSOR, not uploaded as a
        cloud payload. See :ref:`easnfw_cloud_req_002`.
      - LTE-M registration and the date-time service are implemented. An
        authenticated application-cloud service or application data upload
@@ -236,7 +261,7 @@ Threads
      - EASNFW-SENSOR
      - Record Delivery module
      - Reads product records and transmits through IFL
-     - Retries pending version 2 records; no backend is available in normal
+     - Retries pending records with persistent identities; no backend is available in normal
        builds; see :ref:`easnfw_sensor_req_010`
    * - Update Service Thread
      - EASNFW-CLOUD

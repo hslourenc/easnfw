@@ -96,3 +96,6 @@ Record Storage
 .. doxygenfunction:: record_store_scan
    :project: sensor
 
+.. doxygenfunction:: record_store_cleanup_invalid
+   :project: sensor
+

@@ -31,8 +31,10 @@ cellular time or its NTP fallback. The SDK's NTP fallback contacts
 ``ntp.uio.no`` or ``time.google.com`` over LTE-M; this time service is
 independent of application data delivery and is not authenticated. The
 versioned status response contains the registration state, latest modem setup
-error, UTC validity and UTC in milliseconds since the Unix epoch. UTC may
-remain valid after a registration loss.
+error, UTC validity, UTC in milliseconds since the Unix epoch and the
+best-effort synchronization source. UTC may remain valid after a registration
+loss. Source attribution can race a clock update; see
+:ref:`limitation_time_source`.
 
 Requirement Statement
 ^^^^^^^^^^^^^^^^^^^^^
@@ -42,8 +44,8 @@ Connectivity module shall:
 
 #. reject a request containing a payload
 #. return the current registration state and latest modem setup error
-#. if UTC is available, return it and mark it valid; otherwise return zero and
-   mark UTC invalid
+#. if UTC is available, return it and the latest observed source and mark it
+   valid; otherwise return zero, an unknown source and an invalid UTC flag
 
 Implementation
 ^^^^^^^^^^^^^^
@@ -70,7 +72,9 @@ Verification
 ^^^^^^^^^^^^
 
 See :ref:`easnfw_cloud_req_002_test_cases`. Native tests also exercise
-registration loss, reconnection, setup retry and malformed status payloads.
+registration loss, reconnection, setup retry, synchronization-source events
+and malformed status payloads. The source-to-clock update race is not
+eliminated; see :ref:`limitation_time_source`.
 
 Cloud Data Delivery
 ===================
@@ -312,8 +316,9 @@ watchdog contracts in both slots before requesting an MCUboot test upgrade.
 MCUboot authenticates the candidate at boot; the verification source does not
 provide production authorization.
 
-The EASNFW-SENSOR pause is a renewable lease. A product record scan includes
-incomplete, invalid and legacy records, which are retained. The persistent
+The EASNFW-SENSOR pause is a renewable lease. Before counting product records,
+EASNFW-SENSOR removes definitively invalid records and retains valid and
+unsupported records. The persistent
 attempt identifies the target, receiver boot, session, candidate and numeric
 versions. See :ref:`experimental_automatic_update` for protocol details and
 watchdog limitations.

@@ -24,33 +24,38 @@ algorithm; see :ref:`open_item_audio_processing` and
 Audio Bandwidth
 ---------------
 
-The usable audio frequency range of the complete acquisition path has not been
-specified or validated. The `DMM-4026-B-I2S-R microphone datasheet
-<https://puiaudio.com/file/specs-DMM-4026-B-I2S-R.pdf>`__ lists a frequency
-range of 20 Hz to 20 kHz and an 18 kHz passband at a 48 kHz sample rate,
-meaning that, with the default 48-kHz sample rate
-(``CONFIG_EASNFW_AUDIO_SAMPLE_RATE_HZ``), the expected frequency range of the
-acquired audio signal is 20 Hz - 18 kHz.
+The `DMM-4026-B-I2S-R microphone datasheet
+<https://puiaudio.com/file/specs-DMM-4026-B-I2S-R.pdf>`__ does not define a
+method to configure the audio bandwidth in the sensor itself, hence
+configurable audio bandwidth is currently not specified nor implemented in this
+project. Implementing such feature would require suitable filtering in
+firmware, which may be specified as part of the audio processing algorithm
+(:ref:`open_item_audio_processing`).
 
-The defined Kconfig range for ``CONFIG_EASNFW_AUDIO_SAMPLE_RATE_HZ`` does not
-establish that every value is supported by the microphone and I2S hardware.
-
-Configurable bandwidth would require implementing suitable filtering, including
-appropriate anti-aliasing.
+The datasheet lists a bandwidth of 20 Hz to 20 kHz and an 18 kHz passband at a
+48 kHz sample rate. With the default 48-kHz sample rate
+(``CONFIG_EASNFW_AUDIO_SAMPLE_RATE_HZ``), the expected bandwidth of the
+acquired audio signal is 20 Hz to 18 kHz. To measure the actual bandwidth of
+the acquired signal, further validation through a controlled testbench such as
+the one described in :ref:`open_item_sensor_acquisition_val` is needed.
 
 Environmental Gas Measurement
 -----------------------------
 
-The environmental gas measurement is resistance, not a VOC concentration.
-See :ref:`easnfw_sensor_req_004`.
+The BME688 measures the electrical resistance of a gas-sensitive element.
+EASNFW-SENSOR records this resistance in ohms; it does not calculate a
+concentration of volatile organic compounds (VOCs). The resistance responds
+to multiple gases and is also affected by temperature and humidity, so it
+cannot directly identify a gas or determine its concentration. See
+:ref:`easnfw_sensor_req_004`.
 
-Acquisition Validation
-----------------------
-
-Board and native cases establish the documented functional checks but do not
-establish measurement accuracy, audio quality or sample rate. See
-:ref:`easnfw_sensor_req_004`, :ref:`easnfw_sensor_req_005` and
-:ref:`easnfw_sensor_req_007`.
+An estimated VOC indicator could be obtained using a processing library such as
+Bosch's BSEC, with its required sampling schedule, calibration state and
+environmental inputs. Integration would require checking compatibility and
+licensing, updating the recorded data and validating the estimate. The
+estimates provided by BSEC are not direct measurements of total VOCs or of a
+particular gas. Estimating a specific gas concentration would require
+calibration and validation against known gas concentrations.
 
 .. _limitation_acquisition_scheduling:
 
@@ -58,16 +63,22 @@ Acquisition Scheduling
 ----------------------
 
 Periodic acquisition waits the configured inter-track interval after a
-successful track; it does not schedule track starts against wall-clock time.
-Readiness, UTC status requests, capture, storage, thread scheduling and retries
-can extend the actual start-to-start period. Initial readiness or missing UTC
-can wait without a deadline, and missed intervals are not caught up. Therefore
-the firmware cannot guarantee a requested wall-clock acquisition schedule.
-Record delivery and acquisition use separate threads, but share storage
-resources; the firmware does not guarantee that delivery will be paused or
-deferred to prevent an acquisition delay. See
-:ref:`design_acquisition_scheduling`, :ref:`easnfw_sensor_req_008` and
-:ref:`easnfw_sensor_req_012`.
+successful track, but the firmware does not guarantee a wall-clock acquisition
+schedule. The exact start-to-start period depends on a number of variables:
+
+* UTC time requests from EASNFW-SENSOR to EASNFW-CLOUD: a request is made
+  before each track, and its response takes time to arrive.
+* Capture operations: environmental sampling, microphone setup (warm-up
+  samples) and audio capture take time before the inter-track wait begins.
+* Storage operations: creating, writing and finishing the record take time,
+  including time spent waiting for shared storage resources.
+* Thread scheduling: the acquisition thread may not run immediately when its
+  wait ends or when it becomes ready in reason of other higher-priority threads
+  or interrupts.
+* Firmware upgrades: new acquisitions may be blocked by firmware upgrades.
+
+Missed intervals are not caught up. The firmware does not guarantee a
+wall-clock acquisition schedule.
 
 .. _limitation_record_persistence:
 
@@ -79,8 +90,9 @@ and CRC, rather than an atomic transition to a complete state. Validation
 rejects records with a missing or incomplete footer, incorrect length or
 detected corruption. This guards against most failures that leave a record
 incomplete, but FAT and ``fs_sync`` do not guarantee recovery from every
-power-loss or storage-device failure. Incomplete or invalid files are retained
-rather than sent. See :ref:`easnfw_sensor_req_006`.
+power-loss or storage-device failure. Cleanup removes files identified as
+invalid, but retains unsupported formats and files whose validity cannot be
+established. See :ref:`easnfw_sensor_req_006`.
 
 .. _limitation_record_id:
 
@@ -94,37 +106,18 @@ platform to mistake one record for another during deduplication. Identity
 scope and collision handling are part of the cloud platform contract; see
 :ref:`easnfw_sensor_req_006` and :ref:`open_item_cloud_contract`.
 
-.. _limitation_record_versions:
-
-Record Configuration and Algorithm Versions
--------------------------------------------
-
-Records do not include explicit acquisition-configuration or
-processing-algorithm versions. After configuration or algorithm changes,
-record metadata alone may not identify which settings or algorithm were used,
-making interpretation or comparison of stored data more difficult. See
-:ref:`record_storage_objects` and :ref:`open_item_audio_processing`.
-
-External Filesystem Access
---------------------------
-
-External writers must not modify the filesystem while it is mounted. See
-:ref:`easnfw_sensor_req_006`.
-
 Records Blocking Updates
 ------------------------
 
-Invalid or incomplete product records can prevent automatic update
-activation. See :ref:`easnfw_sensor_req_006` and
+Valid undelivered or unsupported product records and cleanup errors can
+prevent automatic update activation. See :ref:`easnfw_sensor_req_006` and
 :ref:`experimental_automatic_update`.
 
 Connectivity and Time
 =====================
 
-Acquisition readiness initially depends on EASNFW-CLOUD connectivity and
-valid UTC. Registration can be delayed or denied by the network, and a valid
-UTC value may remain available after connectivity is lost. The Nordic
-date-time library's NTP fallback is not authenticated. See
+Acquisition readiness initially depends on EASNFW-CLOUD connectivity and valid
+UTC. The Nordic date-time library's NTP fallback is not authenticated. See
 :ref:`easnfw_cloud_req_002` and :ref:`easnfw_sensor_req_008`.
 
 .. _limitation_ifl_rx_queue:
@@ -134,7 +127,9 @@ IFL Receive Queue
 
 The default IFL UART RX Chunk Queue holds 32 receive events. Its depth has
 not been justified against worst-case parser scheduling delay or sustained
-traffic, and a full queue causes a chunk to be dropped. Chunks can have
+traffic, and a full queue causes a chunk to be dropped. After a loss, the
+parser discards partial data and resynchronizes; affected commands can be
+retried, but persistent loss can exhaust retries. Chunks can have
 different lengths, so the queue depth does not imply a fixed amount of
 buffered data. Although the UART uses RTS/CTS, the firmware does not control
 flow based on this software queue's occupancy. If the parser remains slower
@@ -186,21 +181,21 @@ record. During the loaded large-frame run in the opposite direction,
 EASNFW-CLOUD handled 15 connectivity-status requests, but its LTE status was
 disconnected; active cellular traffic was not exercised.
 
-The largest observed queue occupancy was 3 of 32 events, so the default was
-retained for these workloads. The test frames bypass normal command handling
-after parsing, and the verification instrumentation itself changes timing.
-The measurements are not worst-case bounds and do not demonstrate safety
-under different interrupt loads, active cellular traffic, longer bursts, or
-sustained arrival rates exceeding parser service.
+The largest observed queue occupancy was 3 of 32 events. The test frames bypass
+normal command handling after parsing, and the verification instrumentation
+itself changes timing. The measurements are not worst-case bounds and do not
+demonstrate safety under different interrupt loads, active cellular traffic,
+longer bursts, or sustained arrival rates exceeding parser service.
 
 .. _limitation_time_source:
 
 Timestamp Synchronization Source
 --------------------------------
 
-Records contain a UTC timestamp but do not identify the source used to
-synchronize it. The source cannot be recovered from the timestamp alone,
-which limits later assessment of its provenance. See
+The recorded synchronization source is best-effort. The Nordic date-time
+library updates its clock before notifying the application, so a timestamp read
+during synchronization can be associated with the previous source. The source
+is unknown until a synchronization event is observed. See
 :ref:`easnfw_cloud_req_002` and :ref:`easnfw_sensor_req_007`.
 
 .. _limitations_recovery_trial_wd:
@@ -208,36 +203,16 @@ which limits later assessment of its provenance. See
 Recovery and Trial Watchdog
 ===========================
 
-The bounded reset policy depends on one NVS entry containing recent
-application-triggered reset uptimes and the latest cause. An absent history is
-treated as first boot, and NVS can discard a corrupted entry or expose an older
-valid one after corruption. Without an independent monotonic indication,
-undetected loss or rollback can allow additional automatic resets, so the
-configured reset bound cannot be guaranteed in those cases. A single loss
-does not by itself create an indefinite reset loop, but repeated undetected
-loss or rollback while a recoverable fatal condition persists could permit
-continued resets without reaching the intended limit. Reported history
-read/write failures prevent the recovery reset. This residual risk is accepted
-in the current design. See :ref:`easnfw_common_req_021`.
+The bounded reset policy relies on reset history stored in NVS. If that history
+is lost or reverts to an older value without detection, the firmware may exceed
+the configured reset limit. Repeated loss or rollback could allow continued
+resets while a fatal condition persists. Reported history read or write
+failures prevent the recovery reset. This residual risk is accepted in the
+current design: NVS is designed to tolerate interrupted writes, and the history
+has an integrity check, so undetected loss or rollback is expected to be
+uncommon on healthy hardware. See :ref:`easnfw_common_req_021`.
 
 The trial watchdog depends on compatible firmware and does not prove that
-signed compatibility metadata reflects actual behavior. It cannot recover
-every bootloader failure and does not detect a hung confirmed application. See
+signed compatibility metadata reflects actual behavior. It cannot recover every
+bootloader failure and does not detect a hung confirmed application. See
 :ref:`experimental_automatic_update` for the detailed watchdog constraints.
-
-Verification Coverage
-=====================
-
-The available :ref:`special_verification_commands` cannot profile scientific
-audio processing or real cloud transmission because the audio algorithm and
-cloud contract remain open; see :ref:`open_item_audio_processing` and
-:ref:`open_item_cloud_contract`. Isolated acquisition and storage workloads
-are approximations, and shell events and background activity affect measured
-power.
-
-Board cases using simulated faults do not reproduce all electrical faults,
-timing conditions or sustained overload. Native tests use simulated or
-substituted dependencies and do not establish physical-device behavior.
-Verification images intentionally disable automatic product acquisition and
-delivery; their disposable records and simulated backend must not be treated as
-evidence of product data delivery. See :doc:`verification`.

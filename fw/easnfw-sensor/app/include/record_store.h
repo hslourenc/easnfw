@@ -2,6 +2,7 @@
 #define EASNFW_RECORD_STORE_H
 
 #include "sensors.h"
+#include "ifl/ifl.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -13,7 +14,11 @@
 /** Length of the version 2 durable record identity, in bytes. */
 #define RECORD_STORE_ID_SIZE 16U
 /** Encoded version 2 record header size, in bytes. */
-#define RECORD_STORE_HEADER_SIZE (RECORD_STORE_V1_HEADER_SIZE + RECORD_STORE_ID_SIZE)
+#define RECORD_STORE_V2_HEADER_SIZE (RECORD_STORE_V1_HEADER_SIZE + RECORD_STORE_ID_SIZE)
+/** SHA-256 acquisition configuration fingerprint size, in bytes. */
+#define RECORD_CONFIG_FINGERPRINT_SIZE 32U
+/** Encoded current record header size, in bytes. */
+#define RECORD_STORE_HEADER_SIZE (RECORD_STORE_V2_HEADER_SIZE + RECORD_CONFIG_FINGERPRINT_SIZE + 8U)
 /** Encoded version 1 commit footer size, in bytes. */
 #define RECORD_STORE_FOOTER_SIZE 12U
 
@@ -26,11 +31,19 @@ enum record_store_area {
 /** Metadata associated with a mono PCM16 record. */
 struct record_metadata {
 	uint32_t id;
-	/** Persistent random identity, present for version 2 records. */
+	/** On-disk record format version. */
+	uint32_t format_version;
+	/** Persistent random identity, present from version 2 onward. */
 	uint8_t stable_id[RECORD_STORE_ID_SIZE];
 	bool has_stable_id;
 	uint32_t sample_rate_hz;
 	uint64_t utc_ms;
+	/** Best-effort synchronization source; unknown for synthetic timestamps. */
+	enum ifl_utc_source utc_source;
+	/** SHA-256 of the canonical acquisition configuration. */
+	uint8_t config_fingerprint[RECORD_CONFIG_FINGERPRINT_SIZE];
+	/** Processing algorithm revision, or zero when unknown. */
+	uint32_t algorithm_version;
 	struct sensors_environment environment;
 	uint32_t audio_bytes;
 };
@@ -103,8 +116,8 @@ int record_store_abort(struct record_writer *writer);
  * @param id Record identifier.
  * @param area Record namespace.
  * @param metadata Destination, updated only for a valid complete record.
- * @return 0 on success, -EBADMSG for an incomplete or invalid record, or
- * another negative error code.
+ * @return 0 on success, -EBADMSG for an incomplete or invalid record,
+ * -ENOTSUP for an unsupported version, or another negative error code.
  */
 int record_store_validate(enum record_store_area area, uint32_t id,
 			  struct record_metadata *metadata);
@@ -157,7 +170,8 @@ int record_store_reader_close(struct record_reader *reader);
  * @brief Callback for one recognized record encountered during a scan.
  *
  * @param id Record identifier.
- * @param result 0 for a valid complete record, or -EBADMSG if invalid.
+ * @param result 0 for a valid complete record, -EBADMSG if invalid, or
+ * -ENOTSUP if its version is unsupported.
  * @param metadata Valid only when result is 0.
  * @param user_data Caller-provided context.
  * @return 0 to continue or a negative error code to stop scanning.
@@ -176,6 +190,16 @@ typedef int (*record_store_visit_fn)(uint32_t id, int result,
  * @return 0 on success or a negative error code.
  */
 int record_store_scan(enum record_store_area area, record_store_visit_fn visit, void *user_data);
+
+/**
+ * @brief Remove definitively invalid product records.
+ *
+ * Unsupported records and valid records are retained. The operation returns
+ * an error if storage is busy or a scan, validation, or removal fails.
+ *
+ * @return 0 on success or a negative error code.
+ */
+int record_store_cleanup_invalid(void);
 
 /**
  * @brief Check for any recognized record file without validating its contents.

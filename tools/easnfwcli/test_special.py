@@ -13,11 +13,11 @@ import easnfwcli
 
 
 class DownloadShell:
-    def __init__(self, *, corrupt=False, bad_offset=False):
+    def __init__(self, *, corrupt=False, bad_offset=False, version=2, chunk_size=256):
         self.rate = 200
         self.samples = bytes(range(200)) * 2
-        header = bytearray(60)
-        struct.pack_into("<4I", header, 0, 0x52534145, 2, 42, self.rate)
+        header = bytearray({2: 60, 3: 100}[version])
+        struct.pack_into("<4I", header, 0, 0x52534145, version, 42, self.rate)
         struct.pack_into("<I", header, 40, len(self.samples))
         record = bytes(header) + self.samples
         crc = zlib.crc32(record)
@@ -25,37 +25,41 @@ class DownloadShell:
             crc ^= 1
         self.record = record + struct.pack("<III", 0x54494D43, len(self.samples), crc)
         self.bad_offset = bad_offset
+        self.chunk_size = chunk_size
 
     def command(self, command):
         if command.startswith("special_capture"):
             return f"id:42,rate:{self.rate},audio:{len(self.samples)},length:{len(self.record)}"
         offset = int(command.split()[1])
-        chunk = self.record[offset:offset + 256]
+        chunk = self.record[offset:offset + self.chunk_size]
         reported_offset = offset + 1 if self.bad_offset else offset
         return f"id:42,offset:{reported_offset},data:{chunk.hex()}"
 
 
 class SpecialTests(unittest.TestCase):
     def test_download_writes_pcm_wave_and_preserves_existing_files(self):
-        shell = DownloadShell()
-        with tempfile.TemporaryDirectory() as directory:
-            old = os.getcwd()
-            try:
-                os.chdir(directory)
-                Path("existing.wav").write_bytes(b"untouched")
-                with contextlib.redirect_stdout(io.StringIO()):
-                    path = easnfwcli.download_audio(shell, 1, shell.rate, "a" * 32)
-                with wave.open(str(path), "rb") as wav:
-                    self.assertEqual((wav.getnchannels(), wav.getsampwidth(), wav.getframerate()),
-                                     (1, 2, shell.rate))
-                    self.assertEqual(wav.readframes(wav.getnframes()), shell.samples)
-                self.assertEqual(Path("existing.wav").read_bytes(), b"untouched")
-                self.assertFalse(list(Path(".").glob("*.tmp")))
-            finally:
-                os.chdir(old)
+        for version in (2, 3):
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as directory:
+                shell = DownloadShell(version=version, chunk_size=17 if version == 3 else 256)
+                old = os.getcwd()
+                try:
+                    os.chdir(directory)
+                    Path("existing.wav").write_bytes(b"untouched")
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        path = easnfwcli.download_audio(shell, 1, shell.rate, "a" * 32)
+                    with wave.open(str(path), "rb") as wav:
+                        self.assertEqual(
+                            (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()),
+                            (1, 2, shell.rate))
+                        self.assertEqual(wav.readframes(wav.getnframes()), shell.samples)
+                    self.assertEqual(Path("existing.wav").read_bytes(), b"untouched")
+                    self.assertFalse(list(Path(".").glob("*.tmp")))
+                finally:
+                    os.chdir(old)
 
     def test_corruption_and_wrong_offset_never_publish_wave(self):
-        for shell in (DownloadShell(corrupt=True), DownloadShell(bad_offset=True)):
+        for shell in (DownloadShell(corrupt=True, version=3),
+                      DownloadShell(bad_offset=True, version=3)):
             with self.subTest(shell=shell), tempfile.TemporaryDirectory() as directory:
                 old = os.getcwd()
                 try:

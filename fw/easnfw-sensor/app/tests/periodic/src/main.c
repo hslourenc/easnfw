@@ -41,18 +41,21 @@ int ifl_cloud_status_get(struct cloud_connectivity_status *status, struct ifl_tx
 	*status = (struct cloud_connectivity_status) {
 		.utc_valid = true,
 		.utc_ms = 1700000000000LL,
+		.utc_source = IFL_UTC_SOURCE_NTP,
 	};
 	return 0;
 }
 
-int acquisition_capture(enum record_store_area area, uint64_t utc_ms, uint32_t duration_seconds,
-			struct record_metadata *metadata)
+int acquisition_capture_with_source(enum record_store_area area, uint64_t utc_ms,
+				    enum ifl_utc_source utc_source, uint32_t duration_seconds,
+				    struct record_metadata *metadata)
 {
 	int index;
 
 	ARG_UNUSED(metadata);
 	zassert_equal(area, RECORD_STORE_PRODUCT);
 	zassert_equal(utc_ms, 1700000000000ULL);
+	zassert_equal(utc_source, IFL_UTC_SOURCE_NTP);
 	zassert_equal(duration_seconds, CONFIG_EASNFW_TRACK_LEN_SECONDS);
 	if (atomic_get(&paused)) {
 		atomic_inc(&paused_attempts);

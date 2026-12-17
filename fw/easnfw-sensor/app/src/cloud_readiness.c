@@ -13,7 +13,7 @@
 LOG_MODULE_REGISTER(easnfw_cloud_readiness, LOG_LEVEL_INF);
 
 /** Stack size for the initial EASNFW-CLOUD readiness polling thread. */
-#define CLOUD_READINESS_STACK_SIZE 1536
+#define CLOUD_READINESS_STACK_SIZE 4096
 /** Priority of the initial EASNFW-CLOUD readiness polling thread. */
 #define CLOUD_READINESS_PRIORITY 5
 

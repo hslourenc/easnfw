@@ -127,13 +127,16 @@ int ifl_cloud_status_encode(const struct cloud_connectivity_status *status,
 	    status->state < CLOUD_CONNECTIVITY_NOT_STARTED ||
 	    status->state > CLOUD_CONNECTIVITY_MODEM_ERROR ||
 	    status->error > 0 || status->utc_ms < 0 ||
-	    (!status->utc_valid && status->utc_ms != 0)) {
+	    status->utc_source < IFL_UTC_SOURCE_UNKNOWN ||
+	    status->utc_source > IFL_UTC_SOURCE_EXTERNAL ||
+	    (!status->utc_valid && (status->utc_ms != 0 ||
+				    status->utc_source != IFL_UTC_SOURCE_UNKNOWN))) {
 		return -EINVAL;
 	}
 	if (capacity < IFL_CLOUD_STATUS_SIZE) {
 		return -ENOSPC;
 	}
-	output[0] = 1;
+	output[0] = 2;
 	output[1] = (uint8_t)status->state;
 	output[2] = status->utc_valid;
 	error = (uint32_t)status->error;
@@ -144,6 +147,7 @@ int ifl_cloud_status_encode(const struct cloud_connectivity_status *status,
 	for (size_t i = 0; i < 8; ++i) {
 		output[7 + i] = (uint8_t)(utc >> (8 * i));
 	}
+	output[15] = (uint8_t)status->utc_source;
 	return 0;
 }
 
@@ -156,8 +160,9 @@ int ifl_cloud_status_decode(const uint8_t *payload, size_t length,
 	if (payload == NULL || status == NULL) {
 		return -EINVAL;
 	}
-	if (length != IFL_CLOUD_STATUS_SIZE || payload[0] != 1 ||
-	    payload[1] > CLOUD_CONNECTIVITY_MODEM_ERROR || payload[2] > 1) {
+	if (length != IFL_CLOUD_STATUS_SIZE || payload[0] != 2 ||
+	    payload[1] > CLOUD_CONNECTIVITY_MODEM_ERROR || payload[2] > 1 ||
+	    payload[15] > IFL_UTC_SOURCE_EXTERNAL) {
 		return -EBADMSG;
 	}
 	for (size_t i = 0; i < 4; ++i) {
@@ -167,13 +172,14 @@ int ifl_cloud_status_decode(const uint8_t *payload, size_t length,
 		utc |= (uint64_t)payload[7 + i] << (8 * i);
 	}
 	if ((error != 0 && error < 0x80000000U) || utc > INT64_MAX ||
-	    (payload[2] == 0 && utc != 0)) {
+	    (payload[2] == 0 && (utc != 0 || payload[15] != IFL_UTC_SOURCE_UNKNOWN))) {
 		return -EBADMSG;
 	}
 	status->state = (enum cloud_connectivity_state)payload[1];
 	status->error = error == 0 ? 0 : (int32_t)(-1 - (int32_t)(UINT32_MAX - error));
 	status->utc_valid = payload[2] != 0;
 	status->utc_ms = (int64_t)utc;
+	status->utc_source = (enum ifl_utc_source)payload[15];
 	return 0;
 }
 

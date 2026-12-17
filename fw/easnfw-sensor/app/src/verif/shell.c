@@ -1262,7 +1262,7 @@ static int periodic_capture_test(const struct shell *shell, size_t argc, char **
 {
 	struct record_metadata metadata;
 	struct record_metadata actual;
-	char data[100];
+	char data[144];
 	int err;
 	int cleanup_err;
 
@@ -1277,6 +1277,10 @@ static int periodic_capture_test(const struct shell *shell, size_t argc, char **
 	}
 	err = record_store_validate(RECORD_STORE_VERIFICATION, metadata.id, &actual);
 	if (err == 0 && (actual.utc_ms != metadata.utc_ms || actual.utc_ms == 0 ||
+	    actual.utc_source != metadata.utc_source ||
+	    actual.algorithm_version != metadata.algorithm_version ||
+	    memcmp(actual.config_fingerprint, metadata.config_fingerprint,
+		   sizeof(actual.config_fingerprint)) != 0 ||
 	    actual.audio_bytes != metadata.audio_bytes)) {
 		err = -EBADMSG;
 	}
@@ -1288,10 +1292,12 @@ static int periodic_capture_test(const struct shell *shell, size_t argc, char **
 		}
 	}
 	if (err == 0) {
-		snprintk(data, sizeof(data), "utc_ms:%llu,samples:%u,rate:%u,duration:%u",
+		snprintk(data, sizeof(data),
+			 "utc_ms:%llu,samples:%u,rate:%u,duration:%u,source:%u,algorithm:%u",
 			 (unsigned long long)actual.utc_ms,
 			 actual.audio_bytes / (unsigned int)sizeof(int16_t), actual.sample_rate_hz,
-			 CONFIG_EASNFW_TRACK_LEN_SECONDS);
+			 CONFIG_EASNFW_TRACK_LEN_SECONDS, (unsigned int)actual.utc_source,
+			 actual.algorithm_version);
 	}
 	return respond(shell, "periodic_capture_test", err, err == 0 ? data : NULL);
 }
@@ -1412,9 +1418,9 @@ static int cloud_status(const struct shell *shell, size_t argc, char **argv)
 	if (ifl_cloud_status_get(&status, &shell_tx_result) != 0) {
 		return respond(shell, "cloud_status", -EIO, NULL);
 	}
-	snprintk(data, sizeof(data), "state:%d,error:%d,utc_valid:%u,utc_ms:%lld",
+	snprintk(data, sizeof(data), "state:%d,error:%d,utc_valid:%u,utc_ms:%lld,source:%u",
 		 status.state, status.error, status.utc_valid,
-		 (long long)status.utc_ms);
+		 (long long)status.utc_ms, (unsigned int)status.utc_source);
 	return respond(shell, "cloud_status", 0, data);
 }
 

@@ -175,14 +175,16 @@ def special_configuration(shell: Shell) -> tuple[int, int]:
 
 def download_audio(shell: Shell, duration: int, rate: int, token: str) -> Path:
     expected_audio = duration * rate * 2
-    if expected_audio > 0xFFFFFFFF - 72 or expected_audio > 0xFFFFFFFF - 36:
+    if expected_audio > 0xFFFFFFFF - 112 or expected_audio > 0xFFFFFFFF - 36:
         raise ValueError("track is too long for the record or WAV format")
     response = verification_cases.fields(shell.command(f"special_capture {duration} {token}"))
     record_id = verification_cases.number(response, "id")
     audio = verification_cases.number(response, "audio")
     length = verification_cases.number(response, "length")
+    header_size = length - audio - 12
+    header_versions = {60: 2, 100: 3}
     if (verification_cases.number(response, "rate") != rate or audio != expected_audio or
-            length != 60 + audio + 12 or not 0 <= record_id <= 0xFFFFFFFF):
+            header_size not in header_versions or not 0 <= record_id <= 0xFFFFFFFF):
         raise RuntimeError("invalid captured record metadata")
 
     fd, temporary_name = tempfile.mkstemp(prefix=".easnfw-audio-", suffix=".tmp", dir=".")
@@ -211,15 +213,16 @@ def download_audio(shell: Shell, duration: int, rate: int, token: str) -> Path:
                     if not raw or len(raw) > 256 or len(raw) > length - offset:
                         raise RuntimeError("invalid record chunk length")
                     offset += len(raw)
-                    if len(header) < 60:
-                        needed = 60 - len(header)
+                    if len(header) < header_size:
+                        needed = header_size - len(header)
                         header += raw[:needed]
                         raw = raw[needed:]
-                        if len(header) == 60:
+                        if len(header) == header_size:
                             magic, version, saved_id, saved_rate = struct.unpack_from("<4I", header)
                             saved_audio, = struct.unpack_from("<I", header, 40)
                             if (magic, version, saved_id, saved_rate, saved_audio) != (
-                                    0x52534145, 2, record_id, rate, audio):
+                                    0x52534145, header_versions[header_size],
+                                    record_id, rate, audio):
                                 raise RuntimeError("captured record header is invalid")
                             crc = zlib.crc32(header)
                     tail += raw
@@ -234,7 +237,7 @@ def download_audio(shell: Shell, duration: int, rate: int, token: str) -> Path:
                     if percent > progress:
                         progress = percent
                         print(f"Download progress: {percent * 10}%.", flush=True)
-                if len(header) != 60 or len(tail) != 12 or written != audio:
+                if len(header) != header_size or len(tail) != 12 or written != audio:
                     raise RuntimeError("record is truncated")
                 magic, saved_length, saved_crc = struct.unpack("<III", tail)
                 if (magic, saved_length, saved_crc) != (0x54494D43, audio, crc):

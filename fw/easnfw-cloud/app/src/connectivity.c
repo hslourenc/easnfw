@@ -17,9 +17,34 @@ static struct k_thread connectivity_thread;
 static atomic_t started;
 static atomic_t state = ATOMIC_INIT(CLOUD_CONNECTIVITY_NOT_STARTED);
 static atomic_t last_error;
+static atomic_t utc_source = ATOMIC_INIT(IFL_UTC_SOURCE_UNKNOWN);
 static struct k_spinlock registration_lock;
 static uint32_t registration_revision;
 static bool confirm_after_setup;
+
+/** @brief Track the latest successful date-time synchronization event. */
+static void on_date_time(const struct date_time_evt *event)
+{
+	switch (event->type) {
+	case DATE_TIME_OBTAINED_MODEM:
+		atomic_set(&utc_source, IFL_UTC_SOURCE_MODEM);
+		break;
+	case DATE_TIME_OBTAINED_NTP:
+		atomic_set(&utc_source, IFL_UTC_SOURCE_NTP);
+		break;
+	case DATE_TIME_OBTAINED_EXT:
+		atomic_set(&utc_source, IFL_UTC_SOURCE_EXTERNAL);
+		break;
+	case DATE_TIME_NOT_OBTAINED:
+		if (!date_time_is_valid()) {
+			atomic_set(&utc_source, IFL_UTC_SOURCE_UNKNOWN);
+		}
+		break;
+	default:
+		LOG_WRN("Unknown date-time event: %d", event->type);
+		break;
+	}
+}
 
 /** @brief Map modem registration values to the wire-visible state. */
 static enum cloud_connectivity_state registration_state(enum lte_lc_nw_reg_status status)
@@ -150,6 +175,7 @@ int cloud_connectivity_start(bool confirm_image)
 		return -EALREADY;
 	}
 	confirm_after_setup = confirm_image;
+	date_time_register_handler(on_date_time);
 	k_thread_create(&connectivity_thread, connectivity_stack,
 			K_THREAD_STACK_SIZEOF(connectivity_stack), connectivity_entry,
 			NULL, NULL, NULL, CONFIG_EASNFW_CONNECTIVITY_PRIORITY, 0, K_NO_WAIT);
@@ -167,6 +193,7 @@ int cloud_connectivity_get(struct cloud_connectivity_status *status)
 	status->error = atomic_get(&last_error);
 	status->utc_ms = 0;
 	status->utc_valid = false;
+	status->utc_source = IFL_UTC_SOURCE_UNKNOWN;
 	if (date_time_is_valid()) {
 		err = date_time_now(&status->utc_ms);
 		if (err != 0) {
@@ -174,6 +201,7 @@ int cloud_connectivity_get(struct cloud_connectivity_status *status)
 			return err;
 		}
 		status->utc_valid = true;
+		status->utc_source = (enum ifl_utc_source)atomic_get(&utc_source);
 	}
 	return 0;
 }

@@ -23,6 +23,7 @@ K_SEM_DEFINE(first_attempt, 0, 1);
 K_SEM_DEFINE(connected_setup, 0, 1);
 K_SEM_DEFINE(utc_requested, 0, 1);
 static lte_lc_evt_handler_t event_handler;
+static date_time_evt_handler_t time_handler;
 static atomic_t attempts;
 static atomic_t utc_available;
 static int utc_error;
@@ -95,6 +96,11 @@ int date_time_update_async(date_time_evt_handler_t handler)
 	return 0;
 }
 
+void date_time_register_handler(date_time_evt_handler_t handler)
+{
+	time_handler = handler;
+}
+
 ZTEST(cloud_connectivity, test_sensor_power_on_payload_encoding)
 {
 	const struct init_fw_info info = {.version = "1.2.3-official", .reset_cause = 0x12345678};
@@ -122,6 +128,7 @@ ZTEST(cloud_connectivity, test_status_wire_validation)
 		.error = -EIO,
 		.utc_valid = true,
 		.utc_ms = 1700000000000LL,
+		.utc_source = IFL_UTC_SOURCE_NTP,
 	};
 	struct cloud_connectivity_status output;
 	uint8_t bytes[IFL_CLOUD_STATUS_SIZE];
@@ -132,7 +139,11 @@ ZTEST(cloud_connectivity, test_status_wire_validation)
 	zassert_equal(output.error, input.error);
 	zassert_equal(output.utc_valid, input.utc_valid);
 	zassert_equal(output.utc_ms, input.utc_ms);
+	zassert_equal(output.utc_source, input.utc_source);
 	zassert_equal(ifl_cloud_status_decode(bytes, sizeof(bytes) - 1, &output), -EBADMSG);
+	bytes[15] = IFL_UTC_SOURCE_EXTERNAL + 1U;
+	zassert_equal(ifl_cloud_status_decode(bytes, sizeof(bytes), &output), -EBADMSG);
+	bytes[15] = IFL_UTC_SOURCE_NTP;
 	bytes[2] = 2;
 	zassert_equal(ifl_cloud_status_decode(bytes, sizeof(bytes), &output), -EBADMSG);
 	bytes[2] = 0;
@@ -234,6 +245,25 @@ ZTEST(cloud_connectivity, test_setup_retry_registration_and_utc)
 	zassert_ok(cloud_connectivity_get(&status));
 	zassert_true(status.utc_valid);
 	zassert_equal(status.utc_ms, 1700000000000LL);
+	zassert_equal(status.utc_source, IFL_UTC_SOURCE_UNKNOWN);
+	zassert_not_null(time_handler);
+	time_handler(&(struct date_time_evt){.type = DATE_TIME_OBTAINED_MODEM});
+	zassert_ok(cloud_connectivity_get(&status));
+	zassert_equal(status.utc_source, IFL_UTC_SOURCE_MODEM);
+	time_handler(&(struct date_time_evt){.type = DATE_TIME_NOT_OBTAINED});
+	zassert_ok(cloud_connectivity_get(&status));
+	zassert_equal(status.utc_source, IFL_UTC_SOURCE_MODEM);
+	time_handler(&(struct date_time_evt){.type = DATE_TIME_OBTAINED_NTP});
+	zassert_ok(cloud_connectivity_get(&status));
+	zassert_equal(status.utc_source, IFL_UTC_SOURCE_NTP);
+	time_handler(&(struct date_time_evt){.type = DATE_TIME_OBTAINED_EXT});
+	zassert_ok(cloud_connectivity_get(&status));
+	zassert_equal(status.utc_source, IFL_UTC_SOURCE_EXTERNAL);
+	atomic_set(&utc_available, 0);
+	time_handler(&(struct date_time_evt){.type = DATE_TIME_NOT_OBTAINED});
+	zassert_ok(cloud_connectivity_get(&status));
+	zassert_equal(status.utc_source, IFL_UTC_SOURCE_UNKNOWN);
+	atomic_set(&utc_available, 1);
 	event.nw_reg_status = LTE_LC_NW_REG_SEARCHING;
 	atomic_set(&polled_registration, event.nw_reg_status);
 	event_handler(&event);

@@ -163,10 +163,17 @@ When a record is written, the Record Storage module shall:
 
 When records are scanned, the Record Storage module shall:
 
-#. report recognized files as valid or invalid based on their format, length
-   and CRC
+#. report recognized files as valid, invalid or unsupported based on their
+   format, length and CRC
 #. retain the files
 #. stop and return an error if a filesystem operation fails
+
+When invalid product records are cleaned up, the Record Storage module shall:
+
+#. close the directory scan before removing a record
+#. revalidate each selected record under storage exclusion
+#. remove it only if it remains invalid and no writer or reader is active
+#. retain valid and unsupported records and report filesystem errors
 
 Implementation
 ^^^^^^^^^^^^^^
@@ -190,7 +197,9 @@ Verification
 
 See :ref:`easnfw_sensor_req_006_test_cases`. Native tests exercise collisions,
 interrupted writes, corruption, write and close failures, and a full-length
-track on an isolated RAM disk.
+track on an isolated RAM disk. Cleanup, retention, unsupported versions and
+deletion failures are also exercised on the RAM disk; power-loss and physical
+card error handling are not established by these cases.
 
 .. _easnfw_sensor_req_010:
 
@@ -200,10 +209,10 @@ EASNFW-SENSOR-REQ-010: Send a Record to EASNFW-CLOUD
 Context
 ^^^^^^^
 
-Version 2 records have a persistent random 128-bit identifier, reused by the
+Versions 2 and 3 have a persistent random 128-bit identifier, reused by the
 Record Delivery module across transfer sessions. Existing version 1 records
 remain readable and use a RAM-only transfer identifier. The module is
-scheduled after initial EASNFW-CLOUD readiness. Version 1 records and invalid
+scheduled after initial EASNFW-CLOUD readiness. Version 1 and unsupported
 records are retained without automatic delivery. An external writer must not
 modify the mounted filesystem.
 
@@ -213,23 +222,26 @@ Requirement Statement
 When a prepared record delivery is requested, the Record Delivery module shall:
 
 #. validate the record and check its length and CRC against the session
-#. use its persistent identity for version 2 records
+#. use its persistent identity for version 2 and 3 records
 #. send the record to EASNFW-CLOUD in bounded blocks
 #. return success only after EASNFW-CLOUD confirms that the cloud platform
    stored the record durably
 #. otherwise return an error and retain the record
 #. retain the record after success
 
-When delivery and removal are requested for a version 2 record, the Record
+When delivery and removal are requested for a version 2 or 3 record, the Record
 Delivery module shall remove the record only after receiving confirmation of
 durable cloud storage and confirming its persistent identity.
 
 After queueing the power-on payload, the Cloud Readiness Thread shall scan
 the product record namespace and start the Record Delivery Thread.
 
-When the Record Delivery Thread finds a valid version 2 product record, it
+When the Record Delivery Thread finds a valid version 2 or 3 product record, it
 shall attempt delivery and removal, retrying failures at the configured polling
 interval.
+
+Before scanning for pending product records, the Record Delivery Thread shall
+request cleanup of invalid product records and report cleanup errors.
 
 When acquisition is stopped, the Record Delivery Thread shall stop automatic
 product delivery; if a product transfer was started but not acknowledged, it
@@ -392,7 +404,7 @@ When the Periodic Acquisition Thread runs, it shall:
 
 #. request the current UTC time from EASNFW-CLOUD
 #. if UTC is unavailable, retry at the configured polling interval
-#. otherwise capture a track using the UTC timestamp
+#. otherwise capture a track using the UTC timestamp and reported source
 #. after a successful capture, wait the configured inter-track interval
    before the next track
 #. after a capture error, report its classification to the Error Handling
@@ -668,7 +680,9 @@ EASNFW-SENSOR-REQ-007: Capture a Record
 Context
 ^^^^^^^
 
-A capture request supplies a UTC timestamp and a duration. The placeholder
+A capture request supplies a UTC timestamp, its best-effort source and a duration.
+The configuration fingerprint and processing revision are described in
+:ref:`record_storage_objects`. The placeholder
 audio processing copies PCM16 samples without modification. A stop request
 is latched until reset. A failure during footer sync or close can leave a
 valid record despite an error return.
@@ -680,6 +694,7 @@ When a record capture is requested, the Acquisition module shall:
 
 #. reject the request if a stop request has already been latched
 #. read an environmental sample and start a new record
+#. record the timestamp source, configuration fingerprint and processing revision
 #. capture and append the requested number of PCM16 samples
 #. check for a stop request before each block, after each read and before
    committing
@@ -694,6 +709,8 @@ Implementation
 
 * ``fw/easnfw-sensor/app/src/acquisition.c`` - coordinates sampling, block
   writes, commit and stop handling.
+* ``fw/easnfw-sensor/app/acquisition_config.cmake`` - generates the acquisition
+  configuration fingerprint.
 * ``fw/easnfw-sensor/app/src/sensors.c`` - implements environmental sampling and
   microphone capture.
 * ``fw/easnfw-sensor/app/src/record_store.c`` - writes, validates, scans and
@@ -718,8 +735,9 @@ Verification
 ^^^^^^^^^^^^
 
 See :ref:`easnfw_sensor_req_007_test_cases`. Native tests exercise exact PCM16
-contents, partial final blocks, read failure and a stop during capture. The
-board cases validate disposable records and sample counts, not audio quality.
+contents, partial final blocks, metadata, read failure and a stop during
+capture. The board cases validate disposable records and sample counts, not
+audio quality.
 
 .. _easnfw_sensor_req_009:
 

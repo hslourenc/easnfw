@@ -349,7 +349,18 @@ class TestVerificationCases(unittest.TestCase):
     def test_periodic_capture_rejects_missing_utc(self):
         shell = MagicMock(timeout=1)
         shell.command.side_effect = [
-            "ready", "ready", "ready", "utc_ms:0,samples:48000,rate:48000,duration:1",
+            "ready", "ready", "ready",
+            "utc_ms:0,samples:48000,rate:48000,duration:1,source:1,algorithm:1",
+        ]
+        with self.assertRaisesRegex(RuntimeError, "invalid periodic capture"):
+            verification_cases.run(shell, verification_cases.SENSOR_PERIODIC_CASE,
+                                   "sensor-version", "cloud-version")
+
+    def test_periodic_capture_rejects_invalid_source(self):
+        shell = MagicMock(timeout=1)
+        shell.command.side_effect = [
+            "ready", "ready", "ready",
+            "utc_ms:123,samples:48000,rate:48000,duration:1,source:4,algorithm:1",
         ]
         with self.assertRaisesRegex(RuntimeError, "invalid periodic capture"):
             verification_cases.run(shell, verification_cases.SENSOR_PERIODIC_CASE,
@@ -495,7 +506,8 @@ class TestVerificationCases(unittest.TestCase):
                         return "samples:2880000,rate:48000,duration:60"
                     return "samples:48000,rate:48000,duration:1"
                 elif parts[0] == "periodic_capture_test":
-                    return "utc_ms:1700000000000,samples:2880000,rate:48000,duration:60"
+                    return ("utc_ms:1700000000000,samples:2880000,rate:48000,"
+                            "duration:60,source:1,algorithm:1")
                 elif parts[0] != "ifl_uart_event":
                     raise AssertionError(command)
                 return None

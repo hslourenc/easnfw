@@ -140,10 +140,9 @@ REQ-014: Canonical ecoacoustic record assembly
 
 **V6:** :ref:`easnfw_sensor_req_006`, :ref:`easnfw_sensor_req_010`.
 
-V6 uses a random persistent 128-bit record identity but does not guarantee
-global uniqueness or store explicit acquisition-configuration and
-processing-algorithm versions. This limitation is documented in
-:ref:`limitation_record_id` and :ref:`limitation_record_versions`.
+V6 stores a random persistent 128-bit record identity, a configuration
+fingerprint and a processing revision. Global identity uniqueness is not
+guaranteed; see :ref:`limitation_record_id` and :ref:`record_storage_objects`.
 
 REQ-015: Inter-component transfer integrity
 -------------------------------------------
@@ -170,9 +169,9 @@ REQ-018: Time validity
 
 **V6:** :ref:`easnfw_cloud_req_002`, :ref:`easnfw_sensor_req_007`.
 
-V6 stores UTC as milliseconds since the Unix epoch, rather than as an ISO 8601
-string with synchronization-source metadata. The missing source information
-is a limitation described in :ref:`limitation_time_source`. If a different
+V6 stores UTC as milliseconds since the Unix epoch rather than as an ISO 8601
+string, with best-effort synchronization-source metadata; see
+:ref:`limitation_time_source`. If a different
 timestamp format is required, it should be specified by the cloud platform
 contract; see :ref:`open_item_cloud_contract`.
 

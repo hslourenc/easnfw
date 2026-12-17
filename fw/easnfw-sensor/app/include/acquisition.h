@@ -21,6 +21,20 @@
 int acquisition_capture(enum record_store_area area, uint64_t utc_ms,
 			uint32_t duration_seconds, struct record_metadata *metadata);
 
+/**
+ * @brief Capture a record with the best-effort UTC synchronization source.
+ *
+ * @param area Product or verification record namespace.
+ * @param utc_ms Capture timestamp in Unix-epoch milliseconds.
+ * @param utc_source Last known synchronization source.
+ * @param duration_seconds Requested audio duration in seconds.
+ * @param metadata Destination, updated only after successful commit.
+ * @return 0 on success or a negative error code.
+ */
+int acquisition_capture_with_source(enum record_store_area area, uint64_t utc_ms,
+				    enum ifl_utc_source utc_source, uint32_t duration_seconds,
+				    struct record_metadata *metadata);
+
 #if defined(CONFIG_EASNFW_IMG_TYPE_VERIF) || defined(CONFIG_ZTEST)
 /** Verification-only workloads; stored records are owned by the current boot. */
 enum acquisition_verification_task {

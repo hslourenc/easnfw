@@ -50,8 +50,8 @@ static int capture_once(enum record_store_area area, struct record_metadata *met
 		*waiting_for_utc = true;
 		err = -EAGAIN;
 	} else {
-		err = acquisition_capture(area, (uint64_t)status.utc_ms,
-					  CONFIG_EASNFW_TRACK_LEN_SECONDS, metadata);
+		err = acquisition_capture_with_source(area, (uint64_t)status.utc_ms, status.utc_source,
+						      CONFIG_EASNFW_TRACK_LEN_SECONDS, metadata);
 	}
 	k_mutex_unlock(&periodic_mutex);
 	return err;

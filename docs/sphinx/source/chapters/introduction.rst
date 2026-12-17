@@ -294,8 +294,9 @@ Ecoacoustic Record
 
 An ecoacoustic record is EASNFW-SENSOR's persistent representation of one
 acquisition. The current record contains a local identifier, sample rate, one
-UTC timestamp, environmental measurements and PCM16 audio. Version 2 records
-also have a persistent random identity; version 1 records do not. See
+UTC timestamp, environmental measurements and PCM16 audio. Versions 2 and 3
+have a persistent random identity; version 3 also records configuration,
+processing and best-effort time-source metadata. See
 :ref:`record_storage_objects` for the implemented format and limitations.
 
 The record is considered complete only after the expected audio blocks and

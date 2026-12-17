@@ -178,7 +178,10 @@ static void scan_entry(void *arg1, void *arg2, void *arg3)
 		}
 		current_generation = scan_generation;
 		k_mutex_unlock(&quiesce_mutex);
-		err = record_store_has_files(RECORD_STORE_PRODUCT, &present);
+		err = record_store_cleanup_invalid();
+		if (err == 0) {
+			err = record_store_has_files(RECORD_STORE_PRODUCT, &present);
+		}
 		k_mutex_lock(&quiesce_mutex, K_FOREVER);
 		expire_locked(k_uptime_get());
 		if (active && scan_running && scan_generation == current_generation &&

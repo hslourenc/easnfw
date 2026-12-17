@@ -38,6 +38,8 @@ requirements, implement and integrate it, and verify its results against
 known inputs and reference outputs. See :ref:`easnfw_sensor_req_005` and
 :ref:`easnfw_sensor_req_007`.
 
+.. _open_item_sensor_acquisition_val:
+
 Sensor Data Acquisition Validation
 ===================================
 

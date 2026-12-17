@@ -689,8 +689,8 @@ activation operation records its intent before requesting activation.
 The ``CONFIG_EASNFW_EXPERIMENTAL_UPDATE_ACTIVATION`` option requires the trial
 watchdog. It renews an EASNFW-SENSOR pause,
 waits for acquisition to finish and, unless a fatal stop is active, waits for
-all recognized product record files to be delivered. Invalid, incomplete and
-legacy files are retained and can therefore block activation. It then requests
+the product record cleanup and scan to succeed with no remaining files.
+Valid undelivered and unsupported records can block activation. It then requests
 a test upgrade, persists the pending state and requests a reboot. The pause
 expires if it is not renewed; after an EASNFW-CLOUD reboot the coordinator
 reconciles the persisted attempt. Its hardware cases use controlled verification
@@ -857,10 +857,10 @@ indicate acquisition quiescence and a fatal stop. Bits ``2`` and ``3`` report
 that a scan completed and that record files were found. A scan is queued only
 after acquisition is quiescent and runs outside the IFL and system workqueue
 threads. Its result belongs to the current lease and is discarded when that
-lease expires or is released. The scan counts any recognized product record
-file, including incomplete, invalid and legacy records; it does not delete
-files. A storage error is reported instead of treating an unavailable
-filesystem as empty.
+lease expires or is released. Before counting recognized product record files,
+the worker removes definitively invalid records using the cleanup described in
+:ref:`record_storage_objects`. Valid and unsupported records remain. A storage
+error is reported instead of treating an unavailable filesystem as empty.
 
 EASNFW-SENSOR-SHELL Commands
 ============================
@@ -1053,7 +1053,9 @@ and duration, and remove the record after successful capture. Increase
 
 ``periodic_capture_test`` uses the periodic acquisition path and current
 EASNFW-CLOUD UTC to capture one full-length disposable record, then removes
-it. Automatic product acquisition is disabled in verification images.
+it. It checks the stored source, configuration fingerprint and algorithm
+revision against the capture metadata and reports the source and revision.
+Automatic product acquisition is disabled in verification images.
 
 ``cloud_readiness_status``
 --------------------------
@@ -1218,6 +1220,8 @@ block size and absolute peak; it does not write an SD record.
 registered, 4 for denied, 5 for disconnected and 6 for modem setup error.
 ``error`` is the most recent setup error or zero. ``utc_valid`` indicates
 whether ``utc_ms`` contains a Unix-epoch UTC timestamp in milliseconds.
+``source`` reports the best-effort UTC source: 0 unknown, 1 modem, 2 NTP or
+3 external; see :ref:`limitation_time_source`.
 The connectivity command is available in normal firmware; this shell command
 is available in verification images only. The EASNFW-CLI readiness case
 waits up to 900 seconds by default; ``--readiness-timeout`` overrides this.

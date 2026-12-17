@@ -463,7 +463,9 @@ def run(shell, case, sensor_version, cloud_version, cloud_device_id=None,
             data = fields(shell.command("periodic_capture_test"))
             rate, duration = number(data, "rate"), number(data, "duration")
             if (rate <= 0 or duration <= 0 or number(data, "utc_ms") <= 0 or
-                    number(data, "samples") != rate * duration):
+                    number(data, "samples") != rate * duration or
+                    not 0 <= number(data, "source") <= 3 or
+                    number(data, "algorithm") <= 0):
                 raise RuntimeError(f"invalid periodic capture: {data}")
         return
     if case in CLOUD_STATUS_CASES:

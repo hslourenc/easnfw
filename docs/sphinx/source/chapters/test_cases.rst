@@ -1561,6 +1561,27 @@ Expected Results
 
 The command succeeds and reports ``verified``.
 
+.. _easnfw_sensor_req_006_tc_002:
+
+EASNFW-SENSOR-REQ-006-TC-002: invalid product record cleanup
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Native
+
+Procedure
+"""""""""
+
+Run ``record_store.test_cleanup_retains_valid_and_unsupported_records`` in
+the native record-storage suite. The test creates valid, incomplete and
+unsupported product records, attempts cleanup with an active writer and with
+an injected unlink failure, then retries cleanup.
+
+Expected Results
+""""""""""""""""
+
+The test passes: busy and unlink failures are reported, incomplete records are
+removed on retry, and valid and unsupported records remain.
+
 .. _easnfw_sensor_req_010_test_cases:
 
 EASNFW-SENSOR-REQ-010 Test Cases
@@ -1675,6 +1696,10 @@ its value at error severity.
 
 EASNFW-CLOUD-REQ-007 Test Cases
 -------------------------------
+
+The native ``record_store.test_update_pause_protocol`` case also exercises
+cleanup before a product-record scan, valid-record blocking and a cleanup
+error blocking the reboot guard.
 
 These cases require LTE-M registration, verification builds with compatible
 trial watchdogs, and an EASNFW-CLOUD build with the coordinator and activation
@@ -1922,7 +1947,9 @@ Procedure
 Expected Results
 """"""""""""""""
 
-The command reports a positive UTC timestamp and a sample count equal to the
+The command reports a positive UTC timestamp, the best-effort UTC source and
+the algorithm revision. The stored source, configuration fingerprint and
+algorithm revision match the capture metadata, and the sample count equals the
 reported sample rate multiplied by the configured track duration.
 
 .. _easnfw_sensor_req_007_test_cases:
@@ -1968,6 +1995,26 @@ Expected Results
 
 The command succeeds and reports a sample count equal to the sample rate
 multiplied by the configured duration.
+
+.. _easnfw_sensor_req_007_tc_003:
+
+EASNFW-SENSOR-REQ-007-TC-003: record metadata
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Native
+
+Procedure
+"""""""""
+
+Run ``record_store.test_periodic_capture_requires_utc_and_stores_timestamp``
+in the native record-storage suite. The test captures and validates a
+disposable record using a simulated NTP-synchronized timestamp.
+
+Expected Results
+""""""""""""""""
+
+The test passes: the stored timestamp, source, processing revision,
+configuration fingerprint and audio length are present.
 
 .. _easnfw_sensor_req_008_test_cases:
 
@@ -2072,6 +2119,27 @@ Expected Results
 
 The status reports registered LTE and a valid, positive UTC value before the
 timeout.
+
+.. _easnfw_cloud_req_002_tc_003:
+
+EASNFW-CLOUD-REQ-002-TC-003: synchronization source
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Native
+
+Procedure
+"""""""""
+
+Run ``cloud_connectivity.test_setup_retry_registration_and_utc`` and
+``cloud_connectivity.test_status_wire_validation`` in the native
+initialization suite. The tests inject synchronization events and exercise
+status encoding and decoding.
+
+Expected Results
+""""""""""""""""
+
+The tests pass: modem, NTP, external and unknown sources are reported; a failed
+refresh preserves a still-valid source, and malformed source values are rejected.
 
 .. _easnfw_cloud_req_005_test_cases:
 

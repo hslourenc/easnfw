@@ -19,8 +19,8 @@
 #define IFL_FW_VERSION_MAX_SIZE 255U
 /** Maximum size of an IFL firmware-information payload. */
 #define IFL_FW_INFO_MAX_SIZE (IFL_FW_VERSION_MAX_SIZE + 5U)
-/** Size of a version 1 EASNFW-CLOUD connectivity-status payload. */
-#define IFL_CLOUD_STATUS_SIZE 15U
+/** Size of a version 2 EASNFW-CLOUD connectivity-status payload. */
+#define IFL_CLOUD_STATUS_SIZE 16U
 
 /** Frame types used on the inter-firmware link. */
 enum ifl_frame_type {
@@ -60,6 +60,14 @@ enum cloud_power_on_state {
 	CLOUD_POWER_ON_ACKNOWLEDGED,
 };
 
+/** Best-effort source of the most recently synchronized UTC time. */
+enum ifl_utc_source {
+	IFL_UTC_SOURCE_UNKNOWN,
+	IFL_UTC_SOURCE_MODEM,
+	IFL_UTC_SOURCE_NTP,
+	IFL_UTC_SOURCE_EXTERNAL,
+};
+
 /** EASNFW-CLOUD connectivity and UTC status. */
 struct cloud_connectivity_status {
 	enum cloud_connectivity_state state;
@@ -67,6 +75,8 @@ struct cloud_connectivity_status {
 	int32_t error;
 	bool utc_valid;
 	int64_t utc_ms;
+	/** Best-effort source of the most recently synchronized clock. */
+	enum ifl_utc_source utc_source;
 };
 
 /** Status values sent in command acknowledgements. */

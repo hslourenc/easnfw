@@ -3,6 +3,8 @@ cmake_minimum_required(VERSION 3.20.0)
 find_package(Zephyr)
 project(EASN_FW)
 
+include(${CMAKE_CURRENT_LIST_DIR}/acquisition_config.cmake)
+
 target_include_directories(app PRIVATE
 	include
 	../../shared
