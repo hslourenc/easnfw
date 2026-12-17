@@ -1,3 +1,7 @@
+/**
+ * @file configuration.h
+ * @brief Trial watchdog configuration shared with the bootloader.
+ */
 #ifndef EASNFW_TRIAL_WATCHDOG_CONFIGURATION_H
 #define EASNFW_TRIAL_WATCHDOG_CONFIGURATION_H
 

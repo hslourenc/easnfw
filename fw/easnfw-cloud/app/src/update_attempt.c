@@ -1,3 +1,7 @@
+/**
+ * @file update_attempt.c
+ * @brief Persist and reconcile firmware-update attempt state.
+ */
 #include "update_attempt.h"
 
 #include "nvs/nvs_store.h"
@@ -12,6 +16,7 @@
 #define ATTEMPT_MAGIC 0x54414345U
 #define ATTEMPT_FORMAT_VERSION 1U
 #define ATTEMPT_SIZE 76U
+/** Byte offset of the CRC field in the persistent attempt record. */
 #define ATTEMPT_CRC_OFFSET 72U
 
 K_MUTEX_DEFINE(update_attempt_mutex);

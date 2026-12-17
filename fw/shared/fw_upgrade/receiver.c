@@ -1,3 +1,7 @@
+/**
+ * @file receiver.c
+ * @brief Receive, verify and activate a firmware image.
+ */
 #include "receiver.h"
 #include "fw_upgrade.h"
 #include "trial.h"
@@ -23,6 +27,7 @@ LOG_MODULE_REGISTER(easnfw_receiver, LOG_LEVEL_INF);
 K_MUTEX_DEFINE(receiver_mutex);
 K_SEM_DEFINE(receiver_sem, 0, 1);
 
+/** Operations queued to the firmware receiver worker. */
 enum receiver_job {
 	RECEIVER_WRITE,
 	RECEIVER_FINISH,

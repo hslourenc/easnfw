@@ -1,3 +1,7 @@
+/**
+ * @file diagnostic_store.c
+ * @brief Encode and persist diagnostic context and messages.
+ */
 #include "diagnostic_store.h"
 
 #include "nvs/nvs_store.h"
@@ -82,6 +86,7 @@ int diagnostic_context_decode(const uint8_t *payload, size_t length,
 	return 0;
 }
 
+/** @brief Validate a stored diagnostic message. */
 static bool diagnostic_valid(const struct error_diagnostic *diagnostic)
 {
 	return diagnostic->error >= 0 && diagnostic->error < ERR_COUNT &&
@@ -95,6 +100,7 @@ static bool diagnostic_valid(const struct error_diagnostic *diagnostic)
 		diagnostic->context.cloud.utc_valid <= 1);
 }
 
+/** @brief Write one diagnostic store entry. */
 static int diagnostic_store_write_entry(enum nvs_store_entry entry,
 					const struct error_diagnostic *diagnostic)
 {
@@ -131,6 +137,7 @@ int diagnostic_store_write(const struct error_diagnostic *diagnostic)
 	return diagnostic_store_write_entry(NVS_STORE_DIAGNOSTIC, diagnostic);
 }
 
+/** @brief Read one diagnostic store entry. */
 static int diagnostic_store_read_entry(enum nvs_store_entry entry,
 				       struct error_diagnostic *diagnostic)
 {

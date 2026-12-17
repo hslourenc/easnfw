@@ -51,12 +51,15 @@ target_sources_ifdef(CONFIG_EASNFW_AUTOMATIC_UPDATE_RECEIVER app PRIVATE
 )
 
 target_sources_ifdef(CONFIG_EASNFW_IMG_TYPE_VERIF app PRIVATE
-	src/mock_delivery_client.c
 	src/verif/shell.c
 	../../shared/verification/verification.c
 	../../shared/verification/ifl_stress.c
 )
 
-target_sources_ifndef(CONFIG_EASNFW_IMG_TYPE_VERIF app PRIVATE
+target_sources_ifdef(CONFIG_EASNFW_MOCK_DELIVERY app PRIVATE
+	src/mock_delivery_client.c
+)
+
+target_sources_ifndef(CONFIG_EASNFW_MOCK_DELIVERY app PRIVATE
 	src/backend_unavailable.c
 )

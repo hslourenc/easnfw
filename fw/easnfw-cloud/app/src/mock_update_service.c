@@ -1,3 +1,7 @@
+/**
+ * @file mock_update_service.c
+ * @brief Adapt the simulated update source to the backend interface.
+ */
 #include "mock_update_service.h"
 #include "connectivity.h"
 

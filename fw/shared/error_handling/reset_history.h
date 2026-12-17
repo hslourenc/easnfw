@@ -1,3 +1,7 @@
+/**
+ * @file reset_history.h
+ * @brief Reset-history encoding and preparation interface.
+ */
 #ifndef EASNFW_RESET_HISTORY_H
 #define EASNFW_RESET_HISTORY_H
 

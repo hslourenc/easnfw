@@ -1,3 +1,7 @@
+/**
+ * @file acquisition.h
+ * @brief EASNFW-SENSOR acquisition control interface.
+ */
 #ifndef EASNFW_ACQUISITION_H
 #define EASNFW_ACQUISITION_H
 

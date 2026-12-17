@@ -35,13 +35,16 @@ target_sources(app PRIVATE
 )
 
 target_sources_ifdef(CONFIG_EASNFW_IMG_TYPE_VERIF app PRIVATE
-	src/mock_delivery.c
 	src/mock_update.c
 	src/mock_update_service.c
-	src/mock_delivery_service.c
-	src/mock_payload.c
 	../../shared/verification/verification.c
 	../../shared/verification/ifl_stress.c
+)
+
+target_sources_ifdef(CONFIG_EASNFW_MOCK_DELIVERY app PRIVATE
+	src/mock_delivery.c
+	src/mock_delivery_service.c
+	src/mock_payload.c
 )
 
 target_sources_ifndef(CONFIG_EASNFW_IMG_TYPE_VERIF app PRIVATE

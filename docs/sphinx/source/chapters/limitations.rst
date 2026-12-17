@@ -80,6 +80,15 @@ schedule. The exact start-to-start period depends on a number of variables:
 Missed intervals are not caught up. The firmware does not guarantee a
 wall-clock acquisition schedule.
 
+Unexpected EASNFW-SENSOR Resets
+----------------------------------
+
+An unexpected EASNFW-SENSOR reset was observed during a shortened-interval
+natural verification run after record-validation contention was corrected.
+Its cause has not been established. A subsequent normal-timing observation
+completed a record without a reset or I2S error, but this does not establish
+long-running reset-free operation. See :ref:`open_item_sensor_resets`.
+
 .. _limitation_record_persistence:
 
 Record Persistence

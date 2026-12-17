@@ -1,3 +1,7 @@
+/**
+ * @file mock_delivery.h
+ * @brief Simulated backend delivery interface.
+ */
 #ifndef EASNFW_MOCK_DELIVERY_H
 #define EASNFW_MOCK_DELIVERY_H
 

@@ -1,3 +1,7 @@
+/**
+ * @file sensors.c
+ * @brief Test sensor-device initialization.
+ */
 #include "sensors.h"
 
 #include <errno.h>
@@ -22,12 +26,14 @@ static struct sensor_value pressure = {.val1 = 101, .val2 = 325000};
 static struct sensor_value humidity = {.val1 = 45, .val2 = 125000};
 static struct sensor_value gas = {.val1 = 12345, .val2 = 750000};
 
+/** @brief Provide a fake device init implementation for the test. */
 static int fake_device_init(const struct device *dev)
 {
 	ARG_UNUSED(dev);
 	return 0;
 }
 
+/** @brief Provide a fake i2s configure implementation for the test. */
 static int fake_i2s_configure(const struct device *dev, enum i2s_dir dir,
 			      const struct i2s_config *config)
 {
@@ -40,6 +46,7 @@ static int fake_i2s_configure(const struct device *dev, enum i2s_dir dir,
 	return configure_result;
 }
 
+/** @brief Provide a fake trigger implementation for the test. */
 static int fake_trigger(const struct device *dev, enum i2s_dir dir,
 			enum i2s_trigger_cmd command)
 {
@@ -53,6 +60,7 @@ static int fake_trigger(const struct device *dev, enum i2s_dir dir,
 	return 0;
 }
 
+/** @brief Provide a fake read implementation for the test. */
 static int fake_read(const struct device *dev, void **block, size_t *size)
 {
 	int32_t *raw;
@@ -74,6 +82,7 @@ static int fake_read(const struct device *dev, void **block, size_t *size)
 	return 0;
 }
 
+/** @brief Provide a fake fetch implementation for the test. */
 static int fake_fetch(const struct device *dev, enum sensor_channel channel)
 {
 	ARG_UNUSED(dev);
@@ -86,6 +95,7 @@ static int fake_fetch(const struct device *dev, enum sensor_channel channel)
 	return fetch_result;
 }
 
+/** @brief Provide a fake channel get implementation for the test. */
 static int fake_channel_get(const struct device *dev, enum sensor_channel channel,
 			    struct sensor_value *value)
 {

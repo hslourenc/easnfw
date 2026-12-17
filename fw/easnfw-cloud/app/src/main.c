@@ -1,3 +1,7 @@
+/**
+ * @file main.c
+ * @brief EASNFW-CLOUD application entry point and peer coordination.
+ */
 #include "initialization/initialization.h"
 #include "error_handling/error_handling.h"
 #include "ifl/ifl.h"
@@ -51,6 +55,7 @@ void error_handling_notify_peer(void)
 	}
 }
 
+/** @brief Start the microphone testbed application. */
 int main(void)
 {
 	int init_err = init_run(INIT_COMPONENT_CLOUD);
@@ -60,8 +65,10 @@ int main(void)
 	int update_err = cloud_update_service_start();
 
 #endif
-#ifndef CONFIG_EASNFW_IMG_TYPE_VERIF
+#if !defined(CONFIG_EASNFW_MOCK_DELIVERY)
 	LOG_WRN("Cloud backend unavailable: delivery and update discovery are disabled");
+#elif defined(CONFIG_EASNFW_IMG_TYPE_NATURAL)
+	LOG_WRN("Simulated delivery deletes acknowledged records; no cloud copy exists");
 #endif
 #ifdef CONFIG_EASNFW_AUTOMATIC_UPDATE_COORDINATOR
 	if (update_err != 0) {

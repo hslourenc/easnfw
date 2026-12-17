@@ -1,3 +1,7 @@
+/**
+ * @file main.c
+ * @brief Microphone testbed application entry point.
+ */
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
@@ -5,6 +9,7 @@
 
 LOG_MODULE_REGISTER(mic_testbed_main, LOG_LEVEL_INF);
 
+/** @brief Start the microphone testbed application. */
 int main(void)
 {
 	int ret;

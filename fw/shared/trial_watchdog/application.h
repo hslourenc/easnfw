@@ -1,3 +1,7 @@
+/**
+ * @file application.h
+ * @brief Application-side trial watchdog interface.
+ */
 #ifndef EASNFW_TRIAL_WATCHDOG_APPLICATION_H
 #define EASNFW_TRIAL_WATCHDOG_APPLICATION_H
 

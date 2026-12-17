@@ -1,3 +1,7 @@
+/**
+ * @file shell.c
+ * @brief EASNFW-SENSOR-SHELL verification commands.
+ */
 #include "acquisition.h"
 #include "cloud_readiness.h"
 #include "error_handling/diagnostic_store.h"
@@ -106,11 +110,13 @@ static int cloud_verification_request(const uint8_t *request, size_t request_len
 	return 0;
 }
 
+/** @brief Run a cloud connectivity verification. */
 static int cloud_verification(uint8_t operation)
 {
 	return cloud_verification_request(&operation, 1);
 }
 
+/** @brief Report cloud upload status. */
 static int cloud_upload_status(uint8_t *boot, struct verification_upload_status *status)
 {
 	const size_t offset_index = 1U + 2U * VERIFICATION_RESET_TOKEN_SIZE;
@@ -140,6 +146,7 @@ static int cloud_upload_status(uint8_t *boot, struct verification_upload_status 
 	return 0;
 }
 
+/** @brief Wait for an upload to complete. */
 static int cloud_upload_wait(enum verification_upload_phase phase, uint32_t next_offset,
 			     const uint8_t *fragment, size_t fragment_len)
 {

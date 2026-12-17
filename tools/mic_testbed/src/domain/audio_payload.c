@@ -1,3 +1,7 @@
+/**
+ * @file audio_payload.c
+ * @brief Convert and analyze captured audio samples.
+ */
 #include <limits.h>
 
 #include <mic_testbed/audio_payload.h>

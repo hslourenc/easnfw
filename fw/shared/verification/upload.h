@@ -1,3 +1,7 @@
+/**
+ * @file upload.h
+ * @brief Verification firmware upload interface.
+ */
 #ifndef EASNFW_VERIFICATION_UPLOAD_H
 #define EASNFW_VERIFICATION_UPLOAD_H
 

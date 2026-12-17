@@ -1,3 +1,7 @@
+/**
+ * @file update_service.c
+ * @brief Run and coordinate firmware updates on EASNFW-CLOUD.
+ */
 #include "update_service.h"
 
 #include "connectivity.h"

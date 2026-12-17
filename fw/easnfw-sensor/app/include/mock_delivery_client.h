@@ -1,3 +1,7 @@
+/**
+ * @file mock_delivery_client.h
+ * @brief EASNFW-SENSOR simulated delivery client interface.
+ */
 #ifndef EASNFW_MOCK_DELIVERY_CLIENT_H
 #define EASNFW_MOCK_DELIVERY_CLIENT_H
 

@@ -1,3 +1,7 @@
+/**
+ * @file command_tx.c
+ * @brief Test inter-firmware command transmit initialization.
+ */
 #include "ifl/ifl.h"
 #include "ifl/mock_delivery_protocol.h"
 #include "error_handling/diagnostic_store.h"

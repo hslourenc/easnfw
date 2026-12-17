@@ -1,3 +1,7 @@
+/**
+ * @file fatal_peer.h
+ * @brief EASNFW-CLOUD fatal-event peer notifications.
+ */
 #ifndef EASNFW_CLOUD_FATAL_PEER_H
 #define EASNFW_CLOUD_FATAL_PEER_H
 

@@ -1,3 +1,7 @@
+/**
+ * @file mock_update_service.h
+ * @brief Interface for the simulated firmware-update service.
+ */
 #ifndef EASNFW_CLOUD_MOCK_UPDATE_SERVICE_H
 #define EASNFW_CLOUD_MOCK_UPDATE_SERVICE_H
 

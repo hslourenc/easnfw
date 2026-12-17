@@ -245,8 +245,9 @@ When EASNFW-SENSOR reaches initial cloud readiness, its readiness worker queues
 the sensor power-on payload, starts pending-record scheduling, starts periodic
 acquisition, and then retries power-on delivery. Record delivery and periodic
 acquisition run in separate threads; they can proceed while power-on delivery
-is pending. Verification images do not start automatic product-record
-delivery or product acquisition.
+is pending. Instrumented verification images (``verif.conf``) do not start
+automatic product-record delivery or product acquisition; natural
+verification images do.
 
 There is no separate persistent mission/session state machine in the current
 firmware. Its autonomous mission is the set of readiness, acquisition and

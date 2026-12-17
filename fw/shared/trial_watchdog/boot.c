@@ -1,3 +1,7 @@
+/**
+ * @file boot.c
+ * @brief Configure the bootloader trial watchdog contract.
+ */
 #include "configuration.h"
 
 #include <zephyr/device.h>

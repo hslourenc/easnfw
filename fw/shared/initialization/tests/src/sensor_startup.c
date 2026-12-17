@@ -1,3 +1,7 @@
+/**
+ * @file sensor_startup.c
+ * @brief Test EASNFW-SENSOR startup sequencing.
+ */
 #include "error_handling/error_handling.h"
 #include "error_handling/diagnostic_store.h"
 #include "initialization/initialization.h"
@@ -37,11 +41,13 @@ void sensor_diagnostic_context_get(struct diagnostic_context *context);
 void test_set_fatal_latched(bool latched);
 void test_set_fatal_query_error(int error);
 
+/** @brief Provide the acquisition stop test fixture. */
 void acquisition_stop(void)
 {
 	sensor_stop_calls++;
 }
 
+/** @brief Provide the acquisition is stopped test fixture. */
 bool acquisition_is_stopped(void)
 {
 	return sensor_stop_calls != 0;
@@ -59,6 +65,7 @@ ZTEST(sensor_startup, test_diagnostic_context)
 	zassert_equal(context.sensor.acquisition_stopped, acquisition_is_stopped());
 }
 
+/** @brief Provide the test wrapper for init run. */
 int __wrap_init_run(enum init_component component)
 {
 	if (cloud_startup_test) {
@@ -72,6 +79,7 @@ int __wrap_init_run(enum init_component component)
 	return init_result;
 }
 
+/** @brief Provide the test wrapper for mass storage init. */
 int __wrap_mass_storage_init(void)
 {
 	if (!startup_test) {
@@ -81,6 +89,7 @@ int __wrap_mass_storage_init(void)
 	return storage_result;
 }
 
+/** @brief Provide the test wrapper for error handling report. */
 int __wrap_error_handling_report(enum easnfw_error error)
 {
 	if (!startup_test) {
@@ -91,6 +100,7 @@ int __wrap_error_handling_report(enum easnfw_error error)
 	return report_result;
 }
 
+/** @brief Provide the test wrapper for sensors init. */
 int __wrap_sensors_init(void)
 {
 	if (!startup_test) {
@@ -100,6 +110,7 @@ int __wrap_sensors_init(void)
 	return sensors_result;
 }
 
+/** @brief Provide the test wrapper for cloud readiness start. */
 int __wrap_cloud_readiness_start(void)
 {
 	if (!startup_test) {

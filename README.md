@@ -80,17 +80,19 @@ Confirm the SDK version and inspect the resulting build configuration.
 west build --sysbuild --pristine -b nrf5340_audio_dk/nrf5340/cpuapp fw/easnfw-sensor/app -d fw/easnfw-sensor/app/build
 ```
 
-**EASNFW-CLOUD non-verification image (default):**
+**EASNFW-CLOUD development image (default):**
 
 ```sh
 west build --sysbuild --pristine -b nrf9151dk/nrf9151/ns fw/easnfw-cloud/app -d fw/easnfw-cloud/app/build
 ```
 
-EASNFW-SENSOR also supports `prod.conf`, `dbg.conf` and `verif.conf`. Select
-one by adding `-- -DEXTRA_CONF_FILE=<fragment>` to its build command; omit the
-extra fragment for the default development image. EASNFW-CLOUD verification
-builds use `-- -DEXTRA_CONF_FILE=verif.conf`; its normal build has no real
-cloud backend. Both applications use MCUboot and
+Both applications support `prod.conf`, `dbg.conf`, `verif.conf` and
+`natural.conf`. Select one by adding `-- -DEXTRA_CONF_FILE=<fragment>` to
+the corresponding build command; omit the fragment for development. The
+natural verification images simulate delivery and inject failures: records
+may be deleted without a cloud copy. Use disposable data only; see the
+[verification guide](docs/sphinx/source/chapters/verification.rst).
+The normal images have no real cloud backend. Both applications use MCUboot and
 ECDSA-P256 image signing. Use the authorized release key for production, not
 the SDK development key; see the development guide for signing and update
 artifact constraints.
@@ -113,9 +115,9 @@ Flashing replaces the selected board's firmware.
 
 ## Logging and debugging
 
-Development builds log through the board's USB serial interface. EASNFW-SENSOR
-uses the default INFO log level; `dbg.conf` raises it to DEBUG. The
-EASNFW-SENSOR production configuration disables logging. Verification
+Development builds log through the board's USB serial interface. Both
+applications use the default INFO log level; `dbg.conf` raises it to DEBUG,
+and `prod.conf` disables logging. Verification
 EASNFW-SENSOR routes shell output and application logs through the same serial
 shell at 115200 baud. Use one terminal at a time on that serial port, or use
 EASNFW-CLI as described in the [verification chapter](docs/sphinx/source/chapters/verification.rst).

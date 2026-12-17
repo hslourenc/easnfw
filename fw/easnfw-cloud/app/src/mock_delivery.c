@@ -1,3 +1,7 @@
+/**
+ * @file mock_delivery.c
+ * @brief Simulate bounded backend payload delivery.
+ */
 #include "mock_delivery.h"
 
 #include <errno.h>

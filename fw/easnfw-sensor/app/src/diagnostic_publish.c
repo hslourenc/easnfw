@@ -1,3 +1,7 @@
+/**
+ * @file diagnostic_publish.c
+ * @brief Publish EASNFW-SENSOR diagnostic records to EASNFW-CLOUD.
+ */
 #include "error_handling/diagnostic_message.h"
 #include "error_handling/error_policy.h"
 #include "ifl/ifl.h"

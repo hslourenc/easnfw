@@ -1,3 +1,7 @@
+/**
+ * @file thread_ifl_command_rx.c
+ * @brief Receive and dispatch inter-firmware link commands.
+ */
 #include "ifl.h"
 #include "ifl_uart.h"
 
@@ -16,7 +20,7 @@
 #ifdef CONFIG_EASNFW_CLOUD
 #include "connectivity.h"
 #include "debug_payload.h"
-#ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
+#if defined(CONFIG_EASNFW_MOCK_DELIVERY) || defined(CONFIG_EASNFW_IMG_TYPE_VERIF)
 #include "mock_delivery_service.h"
 #endif
 #endif
@@ -42,6 +46,7 @@ __weak int ifl_stop_acquisition(void)
 	return -ENOTSUP;
 }
 
+/** @brief Handle command. */
 static enum ifl_status handle_command(size_t *response_len)
 {
 	struct ifl_fw_info peer;
@@ -104,7 +109,7 @@ static enum ifl_status handle_command(size_t *response_len)
 		       (err == -EBUSY ? IFL_STAT__BUSY : IFL_STAT__BAD_PARAM);
 	}
 	if (received.command == IFL_CMD_MOCK_DELIVERY) {
-#ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
+#if defined(CONFIG_EASNFW_MOCK_DELIVERY) || defined(CONFIG_EASNFW_IMG_TYPE_VERIF)
 		int err = cloud_backend_delivery_request(received.payload, received.payload_len, response);
 
 		if (err == -EAGAIN || err == -EBUSY) {

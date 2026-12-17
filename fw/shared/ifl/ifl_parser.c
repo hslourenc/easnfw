@@ -1,3 +1,7 @@
+/**
+ * @file ifl_parser.c
+ * @brief Parse inter-firmware link frames from a byte stream.
+ */
 #include "ifl_parser.h"
 
 #include <errno.h>
@@ -14,6 +18,7 @@ int ifl_parser_init(struct ifl_parser *parser)
 	return 0;
 }
 
+/** @brief Deliver frame. */
 static void deliver_frame(struct ifl_parser *parser,
 			  const struct ifl_parser_callbacks *callbacks)
 {

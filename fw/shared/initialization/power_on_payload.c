@@ -1,3 +1,7 @@
+/**
+ * @file power_on_payload.c
+ * @brief Encode power-on status payloads.
+ */
 #include "power_on_payload.h"
 
 #include <errno.h>

@@ -1,3 +1,7 @@
+/**
+ * @file mutexes.h
+ * @brief Declare shared firmware mutexes.
+ */
 #ifndef EASNFW_MUTEXES_H
 #define EASNFW_MUTEXES_H
 

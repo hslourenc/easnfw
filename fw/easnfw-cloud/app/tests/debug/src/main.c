@@ -1,3 +1,7 @@
+/**
+ * @file main.c
+ * @brief Test diagnostic payload collection and publishing.
+ */
 #include "debug_payload.h"
 #include "mock_delivery.h"
 #include "nvs/nvs_store.h"
@@ -17,6 +21,7 @@ static size_t observed_length[2];
 static unsigned int finished;
 K_SEM_DEFINE(delivered, 0, 2);
 
+/** @brief Provide the nvs store write test fixture. */
 int nvs_store_write(enum nvs_store_entry id, const void *data, size_t length)
 {
 	ARG_UNUSED(id);
@@ -25,6 +30,7 @@ int nvs_store_write(enum nvs_store_entry id, const void *data, size_t length)
 	return -ENOTSUP;
 }
 
+/** @brief Provide the nvs store read test fixture. */
 int nvs_store_read(enum nvs_store_entry id, void *data, size_t length)
 {
 	ARG_UNUSED(id);
@@ -33,6 +39,7 @@ int nvs_store_read(enum nvs_store_entry id, void *data, size_t length)
 	return -ENOTSUP;
 }
 
+/** @brief Provide the diagnostic context get test fixture. */
 void diagnostic_context_get(struct diagnostic_context *context)
 {
 	context->component = DIAGNOSTIC_COMPONENT_CLOUD;
@@ -40,6 +47,7 @@ void diagnostic_context_get(struct diagnostic_context *context)
 	context->cloud.utc_valid = 1;
 }
 
+/** @brief Provide the diagnostic context query test fixture. */
 int diagnostic_context_query(struct diagnostic_context *context, struct ifl_tx_result *result)
 {
 	ARG_UNUSED(context);
@@ -47,6 +55,7 @@ int diagnostic_context_query(struct diagnostic_context *context, struct ifl_tx_r
 	return -ETIMEDOUT;
 }
 
+/** @brief Provide the cloud backend delivery request test fixture. */
 int cloud_backend_delivery_request(const uint8_t *request, size_t length,
 				uint8_t response[MOCK_DELIVERY_RESPONSE_SIZE])
 {

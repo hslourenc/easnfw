@@ -1,3 +1,7 @@
+/**
+ * @file thread_upload.c
+ * @brief Run the verification upload worker thread.
+ */
 #include "upload.h"
 
 #include <zephyr/kernel.h>

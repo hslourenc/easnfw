@@ -1,3 +1,7 @@
+/**
+ * @file record_delivery.c
+ * @brief Deliver stored sensor records to EASNFW-CLOUD.
+ */
 #include "record_delivery.h"
 
 #include "acquisition.h"
@@ -27,6 +31,7 @@ static struct k_thread delivery_thread;
 #endif
 static atomic_t delivery_started;
 
+/** Pending record-store scan and delivery worker state. */
 struct pending_scan {
 	uint32_t id;
 	unsigned int eligible;
@@ -319,6 +324,10 @@ int record_delivery_process_pending(void)
 	}
 	err = record_delivery_prepare(&session, RECORD_STORE_PRODUCT, scan.id);
 	if (err == 0) {
+#ifdef CONFIG_EASNFW_IMG_TYPE_NATURAL
+		LOG_INF("RECORD_DELIVERY_START record=%08" PRIx32 " bytes=%" PRIu32,
+			scan.id, session.length);
+#endif
 		err = record_delivery_send_and_remove(&session);
 	}
 	if (err == 0) {
@@ -344,7 +353,9 @@ static void delivery_entry(void *arg1, void *arg2, void *arg3)
 			return;
 		}
 		if (err != 0) {
-			if (err != -ENODATA) {
+			if (err == -EBUSY) {
+				LOG_DBG("Pending record delivery deferred while storage is busy");
+			} else if (err != -ENODATA) {
 				LOG_WRN("Pending record delivery failed: %d", err);
 			}
 			k_sleep(K_SECONDS(CONFIG_EASNFW_UTC_SYNC_RETRY_SECONDS));

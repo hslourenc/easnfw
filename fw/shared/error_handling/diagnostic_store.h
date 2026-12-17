@@ -1,3 +1,7 @@
+/**
+ * @file diagnostic_store.h
+ * @brief Diagnostic context and message storage interface.
+ */
 #ifndef EASNFW_DIAGNOSTIC_STORE_H
 #define EASNFW_DIAGNOSTIC_STORE_H
 

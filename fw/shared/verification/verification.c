@@ -1,3 +1,7 @@
+/**
+ * @file verification.c
+ * @brief Handle inter-firmware verification requests and responses.
+ */
 #include "verification.h"
 
 #include "error_handling/error_handling.h"
@@ -74,6 +78,7 @@ static bool verify_reset_policy(void)
 	return reset_history_decode(encoded, sizeof(encoded), &decoded) == -EBADMSG;
 }
 
+/** @brief Handle deferred verification reset work. */
 static void reset_work_handler(struct k_work *work)
 {
 	ARG_UNUSED(work);
@@ -101,6 +106,7 @@ static void reset_fatal_work_handler(struct k_work *work)
 
 K_WORK_DELAYABLE_DEFINE(verification_reset_fatal_work, reset_fatal_work_handler);
 
+/** @brief Get the current verification reset token. */
 static int get_reset_token(uint8_t *token)
 {
 	int err = 0;

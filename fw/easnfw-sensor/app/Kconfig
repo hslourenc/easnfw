@@ -18,7 +18,14 @@ config EASNFW_IMG_TYPE_DBG
 config EASNFW_IMG_TYPE_VERIF
 	bool "Verification image"
 
+config EASNFW_IMG_TYPE_NATURAL
+	bool "Natural verification image"
+
 endchoice
+
+config EASNFW_MOCK_DELIVERY
+	bool
+	default y if EASNFW_IMG_TYPE_VERIF || EASNFW_IMG_TYPE_NATURAL
 
 config EASNFW_VERIF_FAIL_READINESS_START
 	bool "Inject a readiness startup failure"

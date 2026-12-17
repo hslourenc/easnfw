@@ -1,3 +1,7 @@
+/**
+ * @file backend_unavailable.c
+ * @brief Unavailable backend delivery implementation for EASNFW-SENSOR.
+ */
 #include "mock_delivery_client.h"
 
 #include <errno.h>

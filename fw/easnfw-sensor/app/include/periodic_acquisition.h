@@ -1,3 +1,7 @@
+/**
+ * @file periodic_acquisition.h
+ * @brief EASNFW-SENSOR periodic acquisition interface.
+ */
 #ifndef EASNFW_PERIODIC_ACQUISITION_H
 #define EASNFW_PERIODIC_ACQUISITION_H
 

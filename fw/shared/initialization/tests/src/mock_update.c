@@ -1,3 +1,7 @@
+/**
+ * @file mock_update.c
+ * @brief Test simulated update initialization.
+ */
 #include "mock_update.h"
 #include "mock_update_service.h"
 

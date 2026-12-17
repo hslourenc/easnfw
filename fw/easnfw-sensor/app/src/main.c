@@ -1,3 +1,7 @@
+/**
+ * @file main.c
+ * @brief EASNFW-SENSOR application startup and peer coordination.
+ */
 #include "acquisition.h"
 #include "cloud_readiness.h"
 #include "error_handling/error_handling.h"

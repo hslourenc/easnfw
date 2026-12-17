@@ -1,3 +1,7 @@
+/**
+ * @file threads.h
+ * @brief Declare shared firmware worker threads.
+ */
 #ifndef EASNFW_THREADS_H
 #define EASNFW_THREADS_H
 

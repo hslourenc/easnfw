@@ -1,3 +1,7 @@
+/**
+ * @file debug_payload.c
+ * @brief Collect and publish diagnostic payloads on EASNFW-CLOUD.
+ */
 #include "debug_payload.h"
 
 #include "error_handling/error_policy.h"
@@ -57,6 +61,7 @@ int cloud_debug_last(struct cloud_debug_observation *observation)
 	return err;
 }
 
+/** @brief Observe a completed delivery and update diagnostic state. */
 static void observe_delivery(const uint8_t *message, const uint8_t *payload)
 {
 	struct error_diagnostic snapshot;
@@ -166,6 +171,7 @@ static int build_payload(const uint8_t *message, uint8_t payload[DEBUG_PAYLOAD_S
 	return 0;
 }
 
+/** @brief Process one queued debug event. */
 static void debug_entry(void *arg1, void *arg2, void *arg3)
 {
 	uint8_t message[DIAGNOSTIC_MESSAGE_SIZE];

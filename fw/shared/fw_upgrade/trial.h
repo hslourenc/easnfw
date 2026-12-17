@@ -1,3 +1,7 @@
+/**
+ * @file trial.h
+ * @brief Firmware trial-state interface.
+ */
 #ifndef EASNFW_FW_UPGRADE_TRIAL_H
 #define EASNFW_FW_UPGRADE_TRIAL_H
 

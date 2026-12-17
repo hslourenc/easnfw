@@ -1,3 +1,7 @@
+/**
+ * @file record_store.c
+ * @brief Store, validate and manage persistent sensor records.
+ */
 #include "record_store.h"
 
 #include <errno.h>
@@ -37,6 +41,7 @@ static bool verification_owned;
 static uint32_t verification_id;
 #endif
 
+/** @brief Return the persistent record directory path. */
 static const char *record_directory(enum record_store_area area)
 {
 	switch (area) {
@@ -51,11 +56,13 @@ static const char *record_directory(enum record_store_area area)
 	}
 }
 
+/** @brief Build the path for a sensor record. */
 static void record_path(const char *directory, uint32_t id, char *path, size_t size)
 {
 	(void)snprintf(path, size, "%s/%08" PRIX32 ".REC", directory, id);
 }
 
+/** @brief Ensure that the record directory exists. */
 static int ensure_directory(const char *directory)
 {
 	struct fs_dirent entry;
@@ -70,6 +77,7 @@ static int ensure_directory(const char *directory)
 	return entry.type == FS_DIR_ENTRY_DIR ? 0 : -ENOTDIR;
 }
 
+/** @brief Encode a persistent record header. */
 static void encode_header(const struct record_metadata *metadata, uint8_t *header)
 {
 	memset(header, 0, RECORD_HEADER_SIZE);
@@ -92,6 +100,7 @@ static void encode_header(const struct record_metadata *metadata, uint8_t *heade
 		(uint8_t)metadata->utc_source;
 }
 
+/** @brief Decode and validate a persistent record header. */
 static int decode_header(const uint8_t *header, uint32_t id, struct record_metadata *metadata)
 {
 	struct record_metadata result = {0};
@@ -142,6 +151,7 @@ static int decode_header(const uint8_t *header, uint32_t id, struct record_metad
 	return 0;
 }
 
+/** @brief Write all bytes to the open record file. */
 static int write_all(struct fs_file_t *file, const uint8_t *data, size_t length)
 {
 	while (length > 0) {
@@ -159,6 +169,7 @@ static int write_all(struct fs_file_t *file, const uint8_t *data, size_t length)
 	return 0;
 }
 
+/** @brief Close the current record writer. */
 static int close_writer(struct record_writer *writer, int result)
 {
 	int err = fs_close(&writer->file);
@@ -321,6 +332,7 @@ static int validation_fs_error(int err)
 	return err;
 }
 
+/** @brief Read an exact number of bytes from the record file. */
 static int read_exact(struct fs_file_t *file, uint8_t *data, size_t length)
 {
 	while (length > 0) {
@@ -362,8 +374,8 @@ int record_store_validate(enum record_store_area area, uint32_t id,
 		err = -EIO;
 		goto out;
 	}
-	if (active_writer != NULL && active_writer->area == area &&
-	    active_writer->metadata.id == id) {
+	/* Whole-record CRC reads must not stall the streaming audio writer. */
+	if (active_writer != NULL) {
 		err = -EBUSY;
 		goto out;
 	}
@@ -547,6 +559,7 @@ int record_store_reader_close(struct record_reader *reader)
 	return err;
 }
 
+/** @brief Extract a record identifier from its filename. */
 static bool record_name_id(const char *name, uint32_t *id)
 {
 	uint32_t value = 0;
@@ -752,7 +765,9 @@ int record_store_cleanup_invalid(void)
 
 		err = record_store_scan(RECORD_STORE_PRODUCT, select_invalid, &selected);
 		if (err != -ECANCELED || !selected.found) {
-			if (err != 0) {
+			if (err == -EBUSY) {
+				LOG_DBG("Product record cleanup deferred while storage is busy");
+			} else if (err != 0) {
 				LOG_ERR("Failed to scan product records for cleanup: %d", err);
 			}
 			return err;

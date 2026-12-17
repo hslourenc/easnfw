@@ -1,3 +1,7 @@
+/**
+ * @file sensors.c
+ * @brief Initialize and access EASNFW-SENSOR hardware sensors.
+ */
 #include "sensors.h"
 
 #include <errno.h>
@@ -159,6 +163,7 @@ int sensors_environment_read(struct sensors_environment *sample)
 	return 0;
 }
 
+/** @brief Stop audio while holding the sensor state lock. */
 static int audio_stop_locked(void)
 {
 	int err;

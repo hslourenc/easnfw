@@ -1,3 +1,7 @@
+/**
+ * @file ifl_runtime.c
+ * @brief Test inter-firmware link runtime initialization.
+ */
 #include "initialization/initialization.h"
 #include "uart_mock.h"
 

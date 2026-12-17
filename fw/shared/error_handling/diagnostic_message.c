@@ -1,3 +1,7 @@
+/**
+ * @file diagnostic_message.c
+ * @brief Encode and decode diagnostic messages.
+ */
 #include "diagnostic_message.h"
 
 #include <errno.h>

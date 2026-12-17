@@ -114,7 +114,8 @@ Implementation
 * ``fw/shared/ifl/thread_ifl_command_rx.c`` - dispatches commands and sends
   acknowledgments and responses.
 * ``fw/easnfw-cloud/app/src/mock_delivery_service.c`` - serializes and gates
-  simulated delivery requests.
+  simulated delivery requests and injects failures in natural verification
+  images.
 * ``fw/easnfw-cloud/app/src/mock_delivery.c`` - implements simulated transfer
   identity, offsets and completion checks.
 * ``fw/easnfw-cloud/app/src/connectivity.c`` - maintains LTE registration and
@@ -128,6 +129,9 @@ Implementation
 * `Zephyr message queues
   <https://docs.zephyrproject.org/latest/kernel/services/data_passing/message_queues.html>`__
   provide bounded message passing.
+* `Zephyr random API
+  <https://docs.zephyrproject.org/latest/services/crypto/random/index.html>`__
+  selects simulated failures in natural verification images.
 
 Verification
 ^^^^^^^^^^^^

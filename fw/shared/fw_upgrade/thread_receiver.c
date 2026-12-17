@@ -1,3 +1,7 @@
+/**
+ * @file thread_receiver.c
+ * @brief Run the firmware receiver worker thread.
+ */
 #include "receiver.h"
 
 #include <zephyr/kernel.h>

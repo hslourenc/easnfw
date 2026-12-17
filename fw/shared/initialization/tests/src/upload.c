@@ -1,3 +1,7 @@
+/**
+ * @file upload.c
+ * @brief Test firmware upload initialization and requests.
+ */
 #include "verification/upload.h"
 #include "fw_upgrade/fw_upgrade.h"
 
@@ -17,6 +21,7 @@ int real_fw_upgrade_write(enum fw_upgrade_owner owner, size_t offset, const uint
 int real_fw_upgrade_request(enum fw_upgrade_owner owner);
 int real_fw_upgrade_cancel(enum fw_upgrade_owner owner);
 
+/** @brief Provide the fw upgrade write test fixture. */
 int fw_upgrade_write(enum fw_upgrade_owner owner, size_t offset, const uint8_t *data,
 		     size_t length)
 {
@@ -33,6 +38,7 @@ int fw_upgrade_write(enum fw_upgrade_owner owner, size_t offset, const uint8_t *
 	return atomic_cas(&fail_write, 1, 0) ? -EIO : 0;
 }
 
+/** @brief Provide the fw upgrade request test fixture. */
 int fw_upgrade_request(enum fw_upgrade_owner owner)
 {
 	if (owner == FW_UPGRADE_OWNER_AUTOMATIC) {
@@ -43,11 +49,13 @@ int fw_upgrade_request(enum fw_upgrade_owner owner)
 	return 0;
 }
 
+/** @brief Provide the fw upgrade cancel test fixture. */
 int fw_upgrade_cancel(enum fw_upgrade_owner owner)
 {
 	return real_fw_upgrade_cancel(owner);
 }
 
+/** @brief Wait for for phase. */
 static void wait_for_phase(enum verification_upload_phase phase,
 			   struct verification_upload_status *status)
 {

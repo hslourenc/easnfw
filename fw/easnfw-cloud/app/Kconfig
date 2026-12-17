@@ -4,9 +4,30 @@ config EASNFW_CLOUD
 	bool
 	default y
 
+choice EASNFW_IMAGE_TYPE
+	prompt "Image type"
+	default EASNFW_IMG_TYPE_DEV
+
+config EASNFW_IMG_TYPE_PROD
+	bool "Production image"
+
+config EASNFW_IMG_TYPE_DEV
+	bool "Development image"
+
+config EASNFW_IMG_TYPE_DBG
+	bool "Debug image"
+
 config EASNFW_IMG_TYPE_VERIF
-	bool "Enable verification instrumentation"
-	default n
+	bool "Verification image"
+
+config EASNFW_IMG_TYPE_NATURAL
+	bool "Natural verification image"
+
+endchoice
+
+config EASNFW_MOCK_DELIVERY
+	bool
+	default y if EASNFW_IMG_TYPE_VERIF || EASNFW_IMG_TYPE_NATURAL
 
 config EASNFW_VERIF_FAIL_MODEM_INIT
 	bool "Inject a modem initialization failure"

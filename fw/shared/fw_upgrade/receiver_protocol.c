@@ -1,3 +1,7 @@
+/**
+ * @file receiver_protocol.c
+ * @brief Handle firmware receiver protocol requests.
+ */
 #include "receiver_protocol.h"
 
 #include <errno.h>

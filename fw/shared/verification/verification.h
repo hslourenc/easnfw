@@ -1,3 +1,7 @@
+/**
+ * @file verification.h
+ * @brief Inter-firmware verification service interface.
+ */
 #ifndef EASNFW_VERIFICATION_H
 #define EASNFW_VERIFICATION_H
 

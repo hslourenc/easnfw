@@ -1,3 +1,7 @@
+/**
+ * @file nvs_store.c
+ * @brief Manage shared non-volatile settings storage.
+ */
 #include "nvs_store.h"
 
 #include <errno.h>

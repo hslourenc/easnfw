@@ -1,3 +1,7 @@
+/**
+ * @file cloud_readiness.c
+ * @brief Track readiness for EASNFW-SENSOR cloud operations.
+ */
 #include "cloud_readiness.h"
 
 #include "ifl/ifl.h"
@@ -36,6 +40,10 @@ static void cloud_readiness_entry(void *arg1, void *arg2, void *arg3)
 {
 	struct cloud_connectivity_status status;
 	int err;
+#ifdef CONFIG_EASNFW_IMG_TYPE_NATURAL
+	int last_reported_state = -1;
+	bool last_reported_utc = false;
+#endif
 
 	ARG_UNUSED(arg1);
 	ARG_UNUSED(arg2);
@@ -45,10 +53,21 @@ static void cloud_readiness_entry(void *arg1, void *arg2, void *arg3)
 		err = ifl_cloud_status_get(&status, &tx_result);
 		if (err != 0) {
 			LOG_WRN("EASNFW-CLOUD status request failed: %d", err);
-		} else if (status.state == CLOUD_CONNECTIVITY_REGISTERED &&
+		} else {
+#ifdef CONFIG_EASNFW_IMG_TYPE_NATURAL
+			if ((int)status.state != last_reported_state ||
+			    status.utc_valid != last_reported_utc) {
+				LOG_INF("CLOUD_STATUS state=%d utc_valid=%d", status.state,
+					status.utc_valid);
+				last_reported_state = status.state;
+				last_reported_utc = status.utc_valid;
+			}
+#endif
+			if (status.state == CLOUD_CONNECTIVITY_REGISTERED &&
 			   status.utc_valid && status.utc_ms > 0) {
-			atomic_set(&reached, 1);
-			break;
+				atomic_set(&reached, 1);
+				break;
+			}
 		}
 		k_sleep(K_SECONDS(CONFIG_EASNFW_UTC_SYNC_RETRY_SECONDS));
 	}

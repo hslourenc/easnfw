@@ -1,3 +1,7 @@
+/**
+ * @file fw_trial.c
+ * @brief Test firmware trial initialization and confirmation.
+ */
 #include "fw_upgrade/trial.h"
 #include "fw_upgrade/receiver_protocol.h"
 #include "initialization/initialization.h"
@@ -12,6 +16,7 @@
 extern atomic_t test_confirmation_calls;
 extern atomic_t test_confirmation_result;
 
+/** @brief Force flash write to fail in the test. */
 static int fail_flash_write(const struct device *dev, off_t offset, uint8_t data)
 {
 	ARG_UNUSED(dev);

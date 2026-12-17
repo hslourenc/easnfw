@@ -1,3 +1,7 @@
+/**
+ * @file mass_storage.h
+ * @brief EASNFW-SENSOR mass-storage initialization interface.
+ */
 #ifndef EASNFW_MASS_STORAGE_H
 #define EASNFW_MASS_STORAGE_H
 

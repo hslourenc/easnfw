@@ -1,3 +1,7 @@
+/**
+ * @file ifl_codec_test.c
+ * @brief Test inter-firmware link frame and payload codecs.
+ */
 #include "../ifl.h"
 
 #include <assert.h>
@@ -6,6 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 
+/** @brief Check known frame behavior. */
 static void check_known_frame(void)
 {
 	static const uint8_t expected[] = {
@@ -41,6 +46,7 @@ static void check_known_frame(void)
 				&decoded_frame) == -EILSEQ);
 }
 
+/** @brief Check lengths and bounds behavior. */
 static void check_lengths_and_bounds(void)
 {
 	static const size_t lengths[] = {0, 1, 253, 254, 255, IFL_MAX_PAYLOAD_SIZE};
@@ -73,6 +79,7 @@ static void check_lengths_and_bounds(void)
 	}
 }
 
+/** @brief Check invalid input behavior. */
 static void check_invalid_input(void)
 {
 	const uint8_t truncated[] = {3, 1};
@@ -87,6 +94,7 @@ static void check_invalid_input(void)
 	assert(ifl_frame_decode(truncated, 0, decoded, sizeof(decoded), &frame) == -EBADMSG);
 }
 
+/** @brief Check firmware info behavior. */
 static void check_firmware_info(void)
 {
 	static const uint8_t version[] = {'1', '.', '2', '-', 0xc3, 0xa9};
@@ -139,6 +147,7 @@ static void check_firmware_info(void)
 	assert(ifl_fw_info_decode(payload, len - 1, &decoded) == -EBADMSG);
 }
 
+/** @brief Run the test suite. */
 int main(void)
 {
 	check_known_frame();

@@ -1,3 +1,7 @@
+/**
+ * @file nvs_store.h
+ * @brief Shared non-volatile settings storage interface.
+ */
 #ifndef EASNFW_NVS_STORE_H
 #define EASNFW_NVS_STORE_H
 

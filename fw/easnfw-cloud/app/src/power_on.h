@@ -1,3 +1,7 @@
+/**
+ * @file power_on.h
+ * @brief EASNFW-CLOUD power-on state interface.
+ */
 #ifndef EASNFW_CLOUD_POWER_ON_H
 #define EASNFW_CLOUD_POWER_ON_H
 

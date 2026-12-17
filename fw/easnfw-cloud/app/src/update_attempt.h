@@ -1,3 +1,7 @@
+/**
+ * @file update_attempt.h
+ * @brief Persistent firmware-update attempt interface.
+ */
 #ifndef EASNFW_CLOUD_UPDATE_ATTEMPT_H
 #define EASNFW_CLOUD_UPDATE_ATTEMPT_H
 

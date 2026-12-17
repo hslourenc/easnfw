@@ -1,3 +1,7 @@
+/**
+ * @file cloud_connectivity.c
+ * @brief Test EASNFW-CLOUD connectivity initialization.
+ */
 #include "connectivity.h"
 #include "error_handling/diagnostic_store.h"
 #include "initialization/initialization.h"
@@ -36,6 +40,7 @@ extern struct k_sem test_confirmation_attempted;
 
 int __real_cloud_backend_delivery_request(const uint8_t *request, size_t length, uint8_t *response);
 
+/** @brief Provide the test wrapper for cloud backend delivery request. */
 int __wrap_cloud_backend_delivery_request(const uint8_t *request, size_t length, uint8_t *response)
 {
 	const size_t header = 1U + MOCK_DELIVERY_ID_SIZE + 4U;
@@ -51,16 +56,19 @@ int __wrap_cloud_backend_delivery_request(const uint8_t *request, size_t length,
 
 void cloud_diagnostic_context_get(struct diagnostic_context *context);
 
+/** @brief Provide the diagnostic context get test fixture. */
 void diagnostic_context_get(struct diagnostic_context *context)
 {
 	cloud_diagnostic_context_get(context);
 }
 
+/** @brief Provide the nrf modem lib init test fixture. */
 int nrf_modem_lib_init(void)
 {
 	return 0;
 }
 
+/** @brief Provide the lte lc connect async test fixture. */
 int lte_lc_connect_async(lte_lc_evt_handler_t handler)
 {
 	event_handler = handler;
@@ -72,23 +80,27 @@ int lte_lc_connect_async(lte_lc_evt_handler_t handler)
 	return 0;
 }
 
+/** @brief Provide the lte lc nw reg status get test fixture. */
 int lte_lc_nw_reg_status_get(enum lte_lc_nw_reg_status *status)
 {
 	*status = (enum lte_lc_nw_reg_status)atomic_get(&polled_registration);
 	return 0;
 }
 
+/** @brief Provide the date time is valid test fixture. */
 bool date_time_is_valid(void)
 {
 	return atomic_get(&utc_available);
 }
 
+/** @brief Provide the date time now test fixture. */
 int date_time_now(int64_t *unix_time_ms)
 {
 	*unix_time_ms = 1700000000000LL;
 	return utc_error;
 }
 
+/** @brief Provide the date time update async test fixture. */
 int date_time_update_async(date_time_evt_handler_t handler)
 {
 	ARG_UNUSED(handler);
@@ -96,6 +108,7 @@ int date_time_update_async(date_time_evt_handler_t handler)
 	return 0;
 }
 
+/** @brief Provide the date time register handler test fixture. */
 void date_time_register_handler(date_time_evt_handler_t handler)
 {
 	time_handler = handler;

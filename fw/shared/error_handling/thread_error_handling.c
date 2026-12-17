@@ -1,3 +1,7 @@
+/**
+ * @file thread_error_handling.c
+ * @brief Run deferred shared error-handling work.
+ */
 #include "error_handling.h"
 
 #include "error_policy.h"
@@ -24,6 +28,7 @@ extern atomic_t error_handling_first_fatal;
 extern atomic_t error_handling_verification_state;
 #endif
 
+/** @brief Process deferred error-handling work. */
 static void error_handling_entry(void *arg1, void *arg2, void *arg3)
 {
 	enum easnfw_error error;

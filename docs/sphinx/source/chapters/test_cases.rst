@@ -1582,6 +1582,28 @@ Expected Results
 The test passes: busy and unlink failures are reported, incomplete records are
 removed on retry, and valid and unsupported records remain.
 
+.. _easnfw_sensor_req_006_tc_003:
+
+EASNFW-SENSOR-REQ-006-TC-003: defer validation during capture
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Native
+
+Procedure
+"""""""""
+
+Run ``record_store.test_validation_defers_all_records_during_capture`` in
+the native record-storage suite. The test completes one product record, opens
+a second writer, injects a read error, attempts validation and cleanup, then
+clears the injected error, completes the second record and retries.
+
+Expected Results
+""""""""""""""""
+
+Validation of the older record and cleanup return ``-EBUSY`` while the writer
+is active, without reaching the injected read error. Both records validate
+successfully after the writer finishes, and cleanup succeeds.
+
 .. _easnfw_sensor_req_010_test_cases:
 
 EASNFW-SENSOR-REQ-010 Test Cases

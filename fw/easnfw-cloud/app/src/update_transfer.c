@@ -1,3 +1,7 @@
+/**
+ * @file update_transfer.c
+ * @brief Transfer and activate a firmware image through the receiver.
+ */
 #include "update_transfer.h"
 
 #include "mock_update_service.h"

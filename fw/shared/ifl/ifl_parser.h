@@ -1,3 +1,7 @@
+/**
+ * @file ifl_parser.h
+ * @brief Inter-firmware link frame parser interface.
+ */
 #ifndef EASNFW_IFL_PARSER_H
 #define EASNFW_IFL_PARSER_H
 

@@ -1,3 +1,7 @@
+/**
+ * @file error_handling.c
+ * @brief Coordinate fatal errors and verification outcomes.
+ */
 #include "error_handling.h"
 
 #include "error_policy.h"
@@ -86,6 +90,7 @@ int error_handling_report(enum easnfw_error error)
 }
 
 #ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
+/** @brief Report a verification result to the error handler. */
 static int report_verification(enum easnfw_error error, enum error_policy expected)
 {
 	enum error_policy policy;

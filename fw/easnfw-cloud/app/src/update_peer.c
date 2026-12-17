@@ -1,3 +1,7 @@
+/**
+ * @file update_peer.c
+ * @brief Coordinate firmware-update requests with EASNFW-SENSOR.
+ */
 #include "update_peer.h"
 
 #include "fw_upgrade/receiver_protocol.h"

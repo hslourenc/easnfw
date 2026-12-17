@@ -1,9 +1,14 @@
+/**
+ * @file backend_unavailable.c
+ * @brief Unavailable backend implementations for EASNFW-CLOUD.
+ */
 #include "mock_payload.h"
 #include "mock_update_service.h"
 
 #include <errno.h>
 #include <zephyr/sys/util.h>
 
+#ifndef CONFIG_EASNFW_MOCK_DELIVERY
 int cloud_backend_payload_send(const uint8_t id[MOCK_DELIVERY_ID_SIZE],
 			    const uint8_t *payload, size_t length)
 {
@@ -12,6 +17,7 @@ int cloud_backend_payload_send(const uint8_t id[MOCK_DELIVERY_ID_SIZE],
 	ARG_UNUSED(length);
 	return -ENOTSUP;
 }
+#endif
 
 int cloud_update_source_status(struct mock_update_status *status)
 {

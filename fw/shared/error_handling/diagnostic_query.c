@@ -1,3 +1,7 @@
+/**
+ * @file diagnostic_query.c
+ * @brief Provide the shared diagnostic context query.
+ */
 #include "diagnostic_store.h"
 
 #include <errno.h>

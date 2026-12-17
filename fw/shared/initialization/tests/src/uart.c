@@ -1,3 +1,7 @@
+/**
+ * @file uart.c
+ * @brief Test inter-firmware UART initialization and transport.
+ */
 #include "error_handling/error_handling.h"
 #include "error_handling/diagnostic_store.h"
 #include "ifl/ifl_uart.h"
@@ -17,6 +21,7 @@
 extern struct k_sem error_reported;
 extern enum easnfw_error last_error;
 
+/** One transmission captured by the mock UART. */
 struct captured_tx {
 	uint8_t data[IFL_MAX_WIRE_FRAME_SIZE];
 	size_t len;
@@ -25,6 +30,7 @@ struct captured_tx {
 K_MSGQ_DEFINE(captured_tx_queue, sizeof(struct captured_tx), 8,
 	      __alignof__(struct captured_tx));
 
+/** Mutable state for the mocked IFL UART device. */
 struct mock_uart {
 	uart_callback_t callback;
 	void *user_data;
@@ -49,11 +55,13 @@ static struct captured_tx captured_in;
 static struct ifl_rx_msgq_data generated_reply;
 static uint8_t command_decoded[IFL_MAX_DECODED_FRAME_SIZE];
 
+/** @brief Emit an event through the test mock. */
 static void emit(struct uart_event *event)
 {
 	mock.callback(&mock_device, event, mock.user_data);
 }
 
+/** @brief Mock callback set for the test. */
 static int mock_callback_set(const struct device *dev, uart_callback_t cb, void *data)
 {
 	ARG_UNUSED(dev);
@@ -62,6 +70,7 @@ static int mock_callback_set(const struct device *dev, uart_callback_t cb, void 
 	return 0;
 }
 
+/** @brief Mock configure for the test. */
 static int mock_configure(const struct device *dev, const struct uart_config *config)
 {
 	ARG_UNUSED(dev);
@@ -70,6 +79,7 @@ static int mock_configure(const struct device *dev, const struct uart_config *co
 	return 0;
 }
 
+/** @brief Mock rx enable for the test. */
 static int mock_rx_enable(const struct device *dev, uint8_t *buffer, size_t len,
 			  int32_t timeout)
 {
@@ -81,6 +91,7 @@ static int mock_rx_enable(const struct device *dev, uint8_t *buffer, size_t len,
 	return 0;
 }
 
+/** @brief Mock rx buf rsp for the test. */
 static int mock_rx_buf_rsp(const struct device *dev, uint8_t *buffer, size_t len)
 {
 	ARG_UNUSED(dev);
@@ -89,6 +100,7 @@ static int mock_rx_buf_rsp(const struct device *dev, uint8_t *buffer, size_t len
 	return 0;
 }
 
+/** @brief Mock rx disable for the test. */
 static int mock_rx_disable(const struct device *dev)
 {
 	struct uart_event event = {.type = UART_RX_DISABLED};
@@ -98,6 +110,7 @@ static int mock_rx_disable(const struct device *dev)
 	return 0;
 }
 
+/** @brief Mock tx for the test. */
 static int mock_tx(const struct device *dev, const uint8_t *buffer, size_t len,
 		   int32_t timeout)
 {
@@ -221,6 +234,7 @@ static int mock_tx(const struct device *dev, const uint8_t *buffer, size_t len,
 	return 0;
 }
 
+/** @brief Mock tx abort for the test. */
 static int mock_tx_abort(const struct device *dev)
 {
 	struct uart_event event = {
@@ -253,6 +267,7 @@ static struct device mock_device = {
 	.state = &mock_state,
 };
 
+/** @brief Configure uart prepare for the test. */
 int test_uart_prepare(enum tx_behavior behavior)
 {
 	memset(&mock, 0, sizeof(mock));
@@ -262,22 +277,26 @@ int test_uart_prepare(enum tx_behavior behavior)
 	return ifl_uart_init(&mock_device);
 }
 
+/** @brief Configure uart device for the test. */
 const struct device *test_uart_device(void)
 {
 	return &mock_device;
 }
 
+/** @brief Configure uart set behavior for the test. */
 void test_uart_set_behavior(enum tx_behavior behavior)
 {
 	mock.behavior = behavior;
 }
 
+/** @brief Configure uart set reply mode for the test. */
 void test_uart_set_reply_mode(enum test_reply_mode mode)
 {
 	mock.reply_mode = mode;
 	mock.command_count = 0;
 }
 
+/** @brief Configure uart get frame for the test. */
 int test_uart_get_frame(struct ifl_frame *frame, uint8_t *decoded, size_t capacity)
 {
 	int err = k_msgq_get(&captured_tx_queue, &captured_in, K_MSEC(50));
@@ -294,6 +313,7 @@ ZTEST(ifl_uart, test_receive_loss_buffers_and_cleanup)
 	struct uart_event event;
 	struct ifl_uart_buffer_stats stats;
 	struct ifl_uart_queue_stats queue_stats;
+	struct ifl_uart_telemetry telemetry;
 	uint8_t *first_buffer;
 	uint8_t response[2];
 	size_t response_len;
@@ -340,6 +360,10 @@ ZTEST(ifl_uart, test_receive_loss_buffers_and_cleanup)
 	ifl_uart_verify_queue_get(&queue_stats, true);
 	zassert_equal(queue_stats.peak, CONFIG_IFL_RX_CHUNK_QUEUE_SIZE);
 	zassert_equal(queue_stats.loss_count, 1);
+	ifl_uart_telemetry_get(&telemetry);
+	zassert_equal(telemetry.peak, CONFIG_IFL_RX_CHUNK_QUEUE_SIZE);
+	zassert_equal(telemetry.queue_drops, 1);
+	zassert_equal(telemetry.loss_events, 1);
 	k_msgq_purge(&ifl_rx_chunk_queue);
 	emit(&event);
 	zassert_ok(k_msgq_get(&ifl_rx_chunk_queue, &chunk, K_NO_WAIT));

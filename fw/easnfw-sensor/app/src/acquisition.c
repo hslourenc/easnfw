@@ -1,8 +1,13 @@
+/**
+ * @file acquisition.c
+ * @brief Control audio and periodic sensor acquisition.
+ */
 #include "acquisition.h"
 
 #include "sensors.h"
 
 #include <errno.h>
+#include <inttypes.h>
 #include <string.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
@@ -163,6 +168,14 @@ static int capture(enum record_store_area area, uint64_t utc_ms, enum ifl_utc_so
 			goto cleanup;
 		}
 		audio_running = true;
+#ifdef CONFIG_EASNFW_IMG_TYPE_NATURAL
+		if (area == RECORD_STORE_PRODUCT) {
+			static uint32_t capture_sequence;
+
+			LOG_INF("ACQUISITION_START seq=%" PRIu32 " uptime_ms=%" PRId64
+				" record=%08" PRIx32, capture_sequence++, k_uptime_get(), record.id);
+		}
+#endif
 	} else {
 		memset(audio_block, 0, sizeof(audio_block));
 	}
@@ -221,6 +234,13 @@ cleanup:
 		if (err == 0) {
 			*metadata = writer.metadata;
 			writer_open = false;
+#ifdef CONFIG_EASNFW_IMG_TYPE_NATURAL
+			if (area == RECORD_STORE_PRODUCT) {
+				LOG_INF("ACQUISITION_COMPLETE uptime_ms=%" PRId64
+					" record=%08" PRIx32 " audio_bytes=%" PRIu32,
+					k_uptime_get(), metadata->id, metadata->audio_bytes);
+			}
+#endif
 		}
 	}
 	if (writer_open) {

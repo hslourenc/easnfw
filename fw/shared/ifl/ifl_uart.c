@@ -1,13 +1,21 @@
+/**
+ * @file ifl_uart.c
+ * @brief Transport inter-firmware link frames over UART.
+ */
 #include "ifl_uart.h"
 
 #include "error_handling/error_handling.h"
 #include "objects/msgqueues.h"
 
 #include <errno.h>
+#include <inttypes.h>
 #include <stdint.h>
 #include <string.h>
 #include <zephyr/drivers/uart.h>
 #include <zephyr/logging/log.h>
+#ifdef CONFIG_EASNFW_NATURAL_TELEMETRY
+#include <zephyr/random/random.h>
+#endif
 
 LOG_MODULE_REGISTER(easnfw_ifl_uart, LOG_LEVEL_INF);
 
@@ -32,6 +40,44 @@ static bool tx_active;
 static bool checking_tx_stop;
 static enum uart_event_type tx_terminal_event;
 static bool tx_terminal_valid;
+
+#ifdef CONFIG_EASNFW_NATURAL_TELEMETRY
+/** Period between cumulative queue reports, in seconds. */
+#define IFL_TELEMETRY_INTERVAL_SECONDS 30
+static struct ifl_uart_telemetry rx_telemetry;
+static uint32_t telemetry_boot_id;
+static uint32_t telemetry_sequence;
+
+void ifl_uart_telemetry_get(struct ifl_uart_telemetry *stats)
+{
+	k_spinlock_key_t key = k_spin_lock(&state_lock);
+
+	*stats = rx_telemetry;
+	stats->loss_events = rx_loss_count;
+	k_spin_unlock(&state_lock, key);
+}
+
+static void telemetry_report(struct k_work *work);
+K_WORK_DELAYABLE_DEFINE(telemetry_work, telemetry_report);
+
+/** @brief Report cumulative queue measurements outside the UART callback. */
+static void telemetry_report(struct k_work *work)
+{
+	struct ifl_uart_telemetry stats;
+	int err;
+
+	ARG_UNUSED(work);
+	ifl_uart_telemetry_get(&stats);
+	LOG_INF("IFL_RX boot=%08" PRIx32 " seq=%" PRIu32 " uptime_ms=%" PRId64
+		" peak=%" PRIu32 "/%u queue_drops=%" PRIu64 " loss_events=%" PRIu64,
+		telemetry_boot_id, telemetry_sequence++, k_uptime_get(), stats.peak,
+		CONFIG_IFL_RX_CHUNK_QUEUE_SIZE, stats.queue_drops, stats.loss_events);
+	err = k_work_schedule(&telemetry_work, K_SECONDS(IFL_TELEMETRY_INTERVAL_SECONDS));
+	if (err < 0) {
+		LOG_ERR("Failed to schedule IFL telemetry: %d", err);
+	}
+}
+#endif
 
 #ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
 static struct ifl_uart_buffer_stats rx_buffer_stats;
@@ -104,6 +150,7 @@ void ifl_uart_verify_drop_status(struct ifl_uart_drop_status *status)
 }
 #endif
 
+/** @brief Report error. */
 static int report_error(enum easnfw_error error)
 {
 	int err = error_handling_report(error);
@@ -114,6 +161,7 @@ static int report_error(enum easnfw_error error)
 	return err;
 }
 
+/** @brief Increment loss. */
 static bool increment_loss(void)
 {
 	if (rx_loss_count == UINT64_MAX) {
@@ -126,6 +174,7 @@ static bool increment_loss(void)
 	return false;
 }
 
+/** @brief Handle uart event. */
 static void uart_event(const struct device *dev, struct uart_event *event, void *user_data)
 {
 	struct ifl_chunk_msgq_data chunk;
@@ -164,11 +213,22 @@ static void uart_event(const struct device *dev, struct uart_event *event, void 
 		}
 #endif
 		if (drop_chunk || k_msgq_put(&ifl_rx_chunk_queue, &chunk, K_NO_WAIT) != 0) {
+#ifdef CONFIG_EASNFW_NATURAL_TELEMETRY
+			if (rx_telemetry.queue_drops != UINT64_MAX) {
+				++rx_telemetry.queue_drops;
+			}
+#endif
 			stop_rx = increment_loss();
 			report_error(ERR_IFL_RX_CHUNK_QUEUE_FULL);
 		}
+#ifdef CONFIG_EASNFW_NATURAL_TELEMETRY
+		else {
+			rx_telemetry.peak = MAX(rx_telemetry.peak,
+						k_msgq_num_used_get(&ifl_rx_chunk_queue));
+		}
+#endif
 #ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
-		else if (verify_queue_active) {
+		if (!drop_chunk && verify_queue_active) {
 			verify_queue_peak = MAX(verify_queue_peak,
 						k_msgq_num_used_get(&ifl_rx_chunk_queue));
 		}
@@ -258,6 +318,9 @@ int ifl_uart_init(const struct device *dev)
 	};
 	k_spinlock_key_t key;
 	int err;
+#ifdef CONFIG_EASNFW_NATURAL_TELEMETRY
+	uint32_t boot_id = sys_rand32_get();
+#endif
 
 	if (dev == NULL || !device_is_ready(dev)) {
 		return -ENODEV;
@@ -272,6 +335,11 @@ int ifl_uart_init(const struct device *dev)
 	uart_dev = dev;
 	rx_cleanup = false;
 	rx_loss_count = 0;
+#ifdef CONFIG_EASNFW_NATURAL_TELEMETRY
+	memset(&rx_telemetry, 0, sizeof(rx_telemetry));
+	telemetry_boot_id = boot_id;
+	telemetry_sequence = 0;
+#endif
 	next_rx_buffer = rx_buffer_b;
 #ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
 	memset(&rx_buffer_stats, 0, sizeof(rx_buffer_stats));
@@ -326,6 +394,15 @@ int ifl_uart_rx_start(void)
 	err = uart_rx_enable(uart_dev, rx_buffer_a, sizeof(rx_buffer_a),
 			     IFL_UART_RX_TIMEOUT_US);
 	k_spin_unlock(&state_lock, key);
+#ifdef CONFIG_EASNFW_NATURAL_TELEMETRY
+	if (err == 0) {
+		int schedule_err = k_work_reschedule(&telemetry_work, K_NO_WAIT);
+
+		if (schedule_err < 0) {
+			LOG_ERR("Failed to start IFL telemetry: %d", schedule_err);
+		}
+	}
+#endif
 	return err;
 }
 
@@ -335,6 +412,9 @@ int ifl_uart_rx_cleanup(k_timeout_t timeout)
 	bool busy = rx_maybe_busy;
 	int err;
 
+#ifdef CONFIG_EASNFW_NATURAL_TELEMETRY
+	(void)k_work_cancel_delayable(&telemetry_work);
+#endif
 	rx_cleanup = true;
 	k_sem_reset(&ifl_uart_rx_stopped_sem);
 	k_spin_unlock(&state_lock, key);

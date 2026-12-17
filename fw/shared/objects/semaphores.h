@@ -1,3 +1,7 @@
+/**
+ * @file semaphores.h
+ * @brief Declare shared firmware semaphores.
+ */
 #ifndef EASNFW_SEMAPHORES_H
 #define EASNFW_SEMAPHORES_H
 

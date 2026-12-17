@@ -1,3 +1,7 @@
+/**
+ * @file connectivity.c
+ * @brief EASNFW-CLOUD connectivity and UTC status management.
+ */
 #include "connectivity.h"
 #include "power_on.h"
 #include "initialization/initialization.h"
@@ -103,6 +107,11 @@ static void refresh_registration(void)
 static void connectivity_entry(void *arg1, void *arg2, void *arg3)
 {
 	int err;
+#ifdef CONFIG_EASNFW_IMG_TYPE_NATURAL
+	int last_reported_state = -1;
+	int last_reported_source = -1;
+	bool last_reported_utc = false;
+#endif
 
 	ARG_UNUSED(arg1);
 	ARG_UNUSED(arg2);
@@ -149,6 +158,20 @@ static void connectivity_entry(void *arg1, void *arg2, void *arg3)
 
 	for (;;) {
 		refresh_registration();
+#ifdef CONFIG_EASNFW_IMG_TYPE_NATURAL
+		int current_state = atomic_get(&state);
+		int current_source = atomic_get(&utc_source);
+		bool current_utc = date_time_is_valid();
+
+		if (current_state != last_reported_state || current_source != last_reported_source ||
+		    current_utc != last_reported_utc) {
+			LOG_INF("CONNECTIVITY state=%d utc_valid=%d utc_source=%d",
+				current_state, current_utc, current_source);
+			last_reported_state = current_state;
+			last_reported_source = current_source;
+			last_reported_utc = current_utc;
+		}
+#endif
 		if (atomic_get(&state) == CLOUD_CONNECTIVITY_REGISTERED &&
 		    cloud_power_on_get() == CLOUD_POWER_ON_PENDING) {
 			err = cloud_power_on_poll();

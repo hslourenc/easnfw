@@ -1,3 +1,7 @@
+/**
+ * @file record_store.h
+ * @brief EASNFW-SENSOR persistent record-store interface.
+ */
 #ifndef EASNFW_RECORD_STORE_H
 #define EASNFW_RECORD_STORE_H
 
@@ -113,11 +117,15 @@ int record_store_abort(struct record_writer *writer);
 /**
  * @brief Validate the length and CRC of a stored record.
  *
+ * Validation is deferred while any record writer is active, so full-record
+ * reads cannot block streaming audio writes.
+ *
  * @param id Record identifier.
  * @param area Record namespace.
  * @param metadata Destination, updated only for a valid complete record.
  * @return 0 on success, -EBADMSG for an incomplete or invalid record,
- * -ENOTSUP for an unsupported version, or another negative error code.
+ * -ENOTSUP for an unsupported version, -EBUSY while a writer is active, or
+ * another negative error code.
  */
 int record_store_validate(enum record_store_area area, uint32_t id,
 			  struct record_metadata *metadata);

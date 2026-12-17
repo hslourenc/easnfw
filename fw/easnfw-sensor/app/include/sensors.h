@@ -1,3 +1,7 @@
+/**
+ * @file sensors.h
+ * @brief EASNFW-SENSOR hardware sensor interface.
+ */
 #ifndef EASNFW_SENSORS_H
 #define EASNFW_SENSORS_H
 

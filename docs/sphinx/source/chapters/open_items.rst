@@ -58,6 +58,18 @@ algorithm requires separate validation. See :ref:`easnfw_sensor_req_003`,
 :ref:`easnfw_sensor_req_004`, :ref:`easnfw_sensor_req_005` and
 :ref:`easnfw_sensor_req_007`.
 
+.. _open_item_sensor_resets:
+
+Unexpected EASNFW-SENSOR Resets
+==================================
+
+Investigate the remaining unexpected reset observed during natural
+verification after the storage-validation contention fix. Correlate complete
+boot logs and reset-cause flags with reset-line, power-supply and host/probe
+activity; separate uncommanded resets from intentional flashing and recovery.
+The subsequent reset-free normal-timing observation does not establish the
+cause of the earlier reset or long-running stability.
+
 .. _open_item_nonfunctional_objectives:
 
 Non-functional Objectives

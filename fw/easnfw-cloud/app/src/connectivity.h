@@ -1,3 +1,7 @@
+/**
+ * @file connectivity.h
+ * @brief EASNFW-CLOUD connectivity status interface.
+ */
 #ifndef EASNFW_CLOUD_CONNECTIVITY_H
 #define EASNFW_CLOUD_CONNECTIVITY_H
 

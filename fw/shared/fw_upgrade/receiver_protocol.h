@@ -1,3 +1,7 @@
+/**
+ * @file receiver_protocol.h
+ * @brief Firmware receiver protocol interface.
+ */
 #ifndef EASNFW_FW_UPGRADE_RECEIVER_PROTOCOL_H
 #define EASNFW_FW_UPGRADE_RECEIVER_PROTOCOL_H
 

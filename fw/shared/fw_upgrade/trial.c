@@ -1,3 +1,7 @@
+/**
+ * @file trial.c
+ * @brief Track and confirm trial firmware images.
+ */
 #include "trial.h"
 #include "nvs/nvs_store.h"
 
@@ -11,6 +15,7 @@
 #define TRIAL_MAGIC 0x4c525445U
 #define TRIAL_VERSION 1U
 #define TRIAL_SIZE 44U
+/** Byte offset of the CRC field in the persistent trial record. */
 #define TRIAL_CRC_OFFSET 40U
 
 K_MUTEX_DEFINE(fw_trial_mutex);

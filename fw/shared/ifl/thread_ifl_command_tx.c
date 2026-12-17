@@ -1,3 +1,7 @@
+/**
+ * @file thread_ifl_command_tx.c
+ * @brief Transmit inter-firmware link commands and await replies.
+ */
 #include "ifl.h"
 #include "ifl_tx_internal.h"
 #include "ifl_uart.h"
@@ -40,6 +44,7 @@ static bool verification_drop(struct ifl_tx_record *record, enum ifl_frame_type 
 }
 #endif
 
+/** @brief Report error. */
 static void report_error(enum easnfw_error error)
 {
 	if (error_handling_report(error) != 0) {
@@ -47,6 +52,7 @@ static void report_error(enum easnfw_error error)
 	}
 }
 
+/** @brief Handle matching reply. */
 static bool matching_reply(const struct ifl_rx_msgq_data *message,
 			   const struct ifl_tx_record *record,
 			   const uint8_t request_id[IFL_REQUEST_ID_SIZE],
@@ -56,6 +62,7 @@ static bool matching_reply(const struct ifl_rx_msgq_data *message,
 	       memcmp(message->request_id, request_id, IFL_REQUEST_ID_SIZE) == 0;
 }
 
+/** @brief Wait for acknowledgement. */
 static bool wait_acknowledgement(struct ifl_tx_record *record,
 				 const uint8_t request_id[IFL_REQUEST_ID_SIZE],
 				 bool *accepted)
@@ -87,6 +94,7 @@ static bool wait_acknowledgement(struct ifl_tx_record *record,
 	return false;
 }
 
+/** @brief Wait for response. */
 static bool wait_response(struct ifl_tx_record *record,
 			  const uint8_t request_id[IFL_REQUEST_ID_SIZE])
 {
@@ -155,6 +163,7 @@ static bool wait_response(struct ifl_tx_record *record,
 	return false;
 }
 
+/** @brief Handle transmit. */
 static void transmit(struct ifl_tx_record *record)
 {
 	struct ifl_frame command = {

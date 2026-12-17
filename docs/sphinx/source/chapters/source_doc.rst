@@ -39,6 +39,12 @@ Initialization and IFL Status
 .. doxygenenum:: ifl_tx_request_status
    :project: shared
 
+.. doxygenenum:: cloud_connectivity_state
+   :project: shared
+
+.. doxygenenum:: ifl_utc_source
+   :project: shared
+
 .. doxygenenum:: init_peer_handshake_status
    :project: shared
 

@@ -1,3 +1,7 @@
+/**
+ * @file error_handling.h
+ * @brief Shared error handling and verification interface.
+ */
 #ifndef EASNFW_ERROR_HANDLING_H
 #define EASNFW_ERROR_HANDLING_H
 

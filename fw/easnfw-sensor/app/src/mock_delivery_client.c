@@ -1,3 +1,7 @@
+/**
+ * @file mock_delivery_client.c
+ * @brief Simulate EASNFW-SENSOR backend delivery requests.
+ */
 #include "mock_delivery_client.h"
 
 #include "ifl/ifl.h"

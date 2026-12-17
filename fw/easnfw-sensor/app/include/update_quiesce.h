@@ -1,3 +1,7 @@
+/**
+ * @file update_quiesce.h
+ * @brief EASNFW-SENSOR firmware-update quiescence interface.
+ */
 #ifndef EASNFW_UPDATE_QUIESCE_H
 #define EASNFW_UPDATE_QUIESCE_H
 
@@ -9,6 +13,7 @@
 
 /** Minimum and maximum duration of an update pause lease, in milliseconds. */
 #define UPDATE_QUIESCE_MIN_LEASE_MS 1000U
+/** Maximum duration of an update pause lease, in milliseconds. */
 #define UPDATE_QUIESCE_MAX_LEASE_MS 60000U
 
 /** Acquisition state observed while an update pause is held. */

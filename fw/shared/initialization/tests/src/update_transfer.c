@@ -1,3 +1,7 @@
+/**
+ * @file update_transfer.c
+ * @brief Test firmware update-transfer initialization.
+ */
 #include "update_transfer.h"
 #include "mock_update_service.h"
 #include "update_attempt.h"
@@ -13,6 +17,7 @@
 
 void test_override_cloud_connectivity(bool enabled, bool online);
 
+/** @brief Force attempt write to fail in the test. */
 static int fail_attempt_write(const struct device *dev, off_t offset, uint8_t data)
 {
 	ARG_UNUSED(dev);
@@ -21,6 +26,7 @@ static int fail_attempt_write(const struct device *dev, off_t offset, uint8_t da
 	return -EIO;
 }
 
+/** Fake receiver state used to exercise transfer coordination. */
 struct fake_receiver {
 	struct fw_receiver_status status;
 	uint32_t expected_length;

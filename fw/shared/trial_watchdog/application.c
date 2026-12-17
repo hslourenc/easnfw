@@ -1,3 +1,7 @@
+/**
+ * @file application.c
+ * @brief Check trial watchdog state in the running application.
+ */
 #include "application.h"
 #include "configuration.h"
 

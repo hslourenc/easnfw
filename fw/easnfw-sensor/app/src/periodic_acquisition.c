@@ -1,3 +1,7 @@
+/**
+ * @file periodic_acquisition.c
+ * @brief Capture periodic sensor records on EASNFW-SENSOR.
+ */
 #include "periodic_acquisition.h"
 
 #include "acquisition.h"

@@ -1,3 +1,7 @@
+/**
+ * @file mock_update.c
+ * @brief Simulate a backend firmware-update source.
+ */
 #include "mock_update.h"
 
 #include <errno.h>
@@ -22,6 +26,7 @@ static int version_compare(const struct mock_update_version *a,
 	return 0;
 }
 
+/** @brief Build a simulated firmware-update candidate. */
 static int candidate(const struct mock_update *backend, const uint8_t *id)
 {
 	if (backend == NULL || id == NULL) {

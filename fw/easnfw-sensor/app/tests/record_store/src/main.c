@@ -1,3 +1,7 @@
+/**
+ * @file main.c
+ * @brief Test persistent sensor record storage and recovery.
+ */
 #include "acquisition.h"
 #include "record_delivery.h"
 #include "record_store.h"
@@ -48,7 +52,6 @@ static bool corrupt_finish_response;
 static bool corrupt_resume_response;
 static unsigned int mock_appends;
 static unsigned int disconnect_after;
-static bool stop_on_append;
 static const struct record_delivery *stop_delivery_session;
 static int stopped_delivery_result;
 static bool test_utc_valid;
@@ -59,6 +62,7 @@ int __real_backend_delivery_client_request(const uint8_t *request, size_t length
 int unavailable_delivery_client_request(const uint8_t *request, size_t length, uint32_t *offset,
 					bool *complete);
 
+/** @brief Provide the test wrapper for backend delivery client request. */
 int __wrap_backend_delivery_client_request(const uint8_t *request, size_t length, uint32_t *offset,
 					bool *complete)
 {
@@ -67,6 +71,7 @@ int __wrap_backend_delivery_client_request(const uint8_t *request, size_t length
 		__real_backend_delivery_client_request(request, length, offset, complete);
 }
 
+/** @brief Provide the ifl cloud status get test fixture. */
 int ifl_cloud_status_get(struct cloud_connectivity_status *status, struct ifl_tx_result *result)
 {
 	ARG_UNUSED(result);
@@ -78,18 +83,21 @@ int ifl_cloud_status_get(struct cloud_connectivity_status *status, struct ifl_tx
 	return utc_status_error;
 }
 
+/** @brief Provide the error handling report test fixture. */
 int error_handling_report(enum easnfw_error error)
 {
 	zassert_equal(error, ERR_ACQUISITION_BUSY);
 	return 0;
 }
 
+/** @brief Provide the init get fw info test fixture. */
 int init_get_fw_info(struct init_fw_info *info)
 {
 	*info = (struct init_fw_info) {.version = "sensor-test", .reset_cause = 0x12345678};
 	return 0;
 }
 
+/** @brief Provide the ifl transmit sync test fixture. */
 enum ifl_tx_request_status ifl_transmit_sync(const struct ifl_tx_params *params,
 					    struct ifl_tx_result *result)
 {
@@ -105,9 +113,6 @@ enum ifl_tx_request_status ifl_transmit_sync(const struct ifl_tx_params *params,
 		result->response_len = MOCK_DELIVERY_RESPONSE_SIZE;
 		if (params->payload[0] == MOCK_DELIVERY_APPEND) {
 			++mock_appends;
-			if (stop_on_append) {
-				acquisition_stop();
-			}
 			if (mock_appends == disconnect_after) {
 				mock_online = false;
 			}
@@ -126,6 +131,7 @@ enum ifl_tx_request_status ifl_transmit_sync(const struct ifl_tx_params *params,
 	return IFL_TX_REQ_STATUS_SUCCESS;
 }
 
+/** @brief Provide the sensors environment read test fixture. */
 int sensors_environment_read(struct sensors_environment *sample)
 {
 	*sample = (struct sensors_environment) {
@@ -137,12 +143,14 @@ int sensors_environment_read(struct sensors_environment *sample)
 	return 0;
 }
 
+/** @brief Provide the sensors audio start test fixture. */
 int sensors_audio_start(void)
 {
 	audio_reads = 0;
 	return 0;
 }
 
+/** @brief Provide the sensors audio read test fixture. */
 int sensors_audio_read(int16_t *samples, size_t capacity, size_t *count)
 {
 	if (fail_audio_read) {
@@ -170,15 +178,14 @@ int sensors_audio_read(int16_t *samples, size_t capacity, size_t *count)
 	}
 	if (cancel_after != 0 && audio_reads == cancel_after) {
 		if (stop_delivery_session != NULL) {
-			stop_on_append = true;
 			stopped_delivery_result = record_delivery_send_and_remove(stop_delivery_session);
-		} else {
-			acquisition_stop();
 		}
+		acquisition_stop();
 	}
 	return 0;
 }
 
+/** @brief Provide the sensors audio stop test fixture. */
 int sensors_audio_stop(void)
 {
 	audio_stops++;
@@ -191,6 +198,7 @@ int __real_fs_close(struct fs_file_t *file);
 int __real_fs_unlink(const char *path);
 int __real_fs_closedir(struct fs_dir_t *directory);
 
+/** @brief Provide the test wrapper for fs closedir. */
 int __wrap_fs_closedir(struct fs_dir_t *directory)
 {
 	int result = __real_fs_closedir(directory);
@@ -208,16 +216,19 @@ int __wrap_fs_closedir(struct fs_dir_t *directory)
 	return result;
 }
 
+/** @brief Provide the test wrapper for fs unlink. */
 int __wrap_fs_unlink(const char *path)
 {
 	return fail_unlink ? -EIO : __real_fs_unlink(path);
 }
 
+/** @brief Provide the test wrapper for fs read. */
 ssize_t __wrap_fs_read(struct fs_file_t *file, void *data, size_t length)
 {
 	return read_error != 0 ? read_error : __real_fs_read(file, data, length);
 }
 
+/** @brief Provide the test wrapper for fs close. */
 int __wrap_fs_close(struct fs_file_t *file)
 {
 	int result = __real_fs_close(file);
@@ -229,6 +240,7 @@ int __wrap_fs_close(struct fs_file_t *file)
 	return result;
 }
 
+/** @brief Provide the test wrapper for fs write. */
 ssize_t __wrap_fs_write(struct fs_file_t *file, const void *data, size_t length)
 {
 	ssize_t result;
@@ -246,11 +258,13 @@ ssize_t __wrap_fs_write(struct fs_file_t *file, const void *data, size_t length)
 	return result;
 }
 
+/** Results collected while exercising record-store scan behavior. */
 struct scan_results {
 	unsigned int valid;
 	unsigned int invalid;
 };
 
+/** @brief Visit a stored-record entry during the test. */
 static int visit(uint32_t id, int result, const struct record_metadata *metadata, void *context)
 {
 	struct scan_results *results = context;
@@ -267,6 +281,7 @@ static int visit(uint32_t id, int result, const struct record_metadata *metadata
 	return 0;
 }
 
+/** @brief Prepare the record-store test state. */
 static void before(void *fixture)
 {
 	ARG_UNUSED(fixture);
@@ -288,7 +303,6 @@ static void before(void *fixture)
 	corrupt_resume_response = false;
 	mock_appends = 0;
 	disconnect_after = 0;
-	stop_on_append = false;
 	stop_delivery_session = NULL;
 	test_utc_valid = false;
 	utc_status_error = 0;
@@ -297,6 +311,7 @@ static void before(void *fixture)
 	zassert_ok(fs_mount(&mount_point));
 }
 
+/** @brief Provide the periodic record visit test fixture. */
 static int periodic_record_visit(uint32_t id, int result, const struct record_metadata *metadata,
 				 void *context)
 {
@@ -377,6 +392,31 @@ ZTEST(record_store, test_periodic_capture_requires_utc_and_stores_timestamp)
 				 RECORD_CONFIG_FINGERPRINT_SIZE), 0);
 	zassert_equal(actual.audio_bytes, 96000U);
 	zassert_ok(record_store_verification_remove(actual.id));
+}
+
+ZTEST(record_store, test_validation_defers_all_records_during_capture)
+{
+	struct record_metadata metadata = {
+		.id = 1, .sample_rate_hz = 48000, .utc_ms = 123456, .audio_bytes = 4,
+	};
+	struct record_metadata actual;
+	struct record_writer writer;
+	const uint8_t audio[] = {1, 2, 3, 4};
+
+	zassert_ok(record_store_begin(&writer, RECORD_STORE_PRODUCT, &metadata));
+	zassert_ok(record_store_append(&writer, audio, sizeof(audio)));
+	zassert_ok(record_store_finish(&writer));
+	metadata.id = 2;
+	zassert_ok(record_store_begin(&writer, RECORD_STORE_PRODUCT, &metadata));
+	read_error = -ECANCELED;
+	zassert_equal(record_store_validate(RECORD_STORE_PRODUCT, 1, &actual), -EBUSY);
+	zassert_equal(record_store_cleanup_invalid(), -EBUSY);
+	read_error = 0;
+	zassert_ok(record_store_append(&writer, audio, sizeof(audio)));
+	zassert_ok(record_store_finish(&writer));
+	zassert_ok(record_store_validate(RECORD_STORE_PRODUCT, 1, &actual));
+	zassert_ok(record_store_validate(RECORD_STORE_PRODUCT, 2, &actual));
+	zassert_ok(record_store_cleanup_invalid());
 }
 
 ZTEST(record_store, test_cleanup_retains_valid_and_unsupported_records)
@@ -798,6 +838,7 @@ ZTEST(record_store, test_update_pause_expires_without_a_request)
 	zassert_ok(update_quiesce_release(other));
 }
 
+/** @brief Provide the reboot during scan test fixture. */
 static int reboot_during_scan(uint32_t id, int result, const struct record_metadata *metadata,
 			      void *user_data)
 {
@@ -1057,6 +1098,7 @@ ZTEST(record_store, test_remove_only_after_acknowledgment_and_identity_check)
 		      -ENOENT);
 }
 
+/** @brief Restore the record-store test state. */
 static void after(void *fixture)
 {
 	ARG_UNUSED(fixture);
@@ -1254,6 +1296,7 @@ ZTEST(record_store, test_z_close_failure_prevents_further_operations)
 	zassert_equal(record_store_scan(RECORD_STORE_PRODUCT, visit, &results), -EIO);
 }
 
+/** @brief Count invalid in the test. */
 static int count_invalid(uint32_t id, int result, const struct record_metadata *metadata,
 			 void *context)
 {
@@ -1286,8 +1329,8 @@ ZTEST(record_store, test_y_stop_during_acquisition_retains_incomplete_record)
 	stop_delivery_session = &session;
 	cancel_after = 3;
 	zassert_equal(acquisition_capture(RECORD_STORE_PRODUCT, 123456, 1, &metadata), -ECANCELED);
-	zassert_equal(stopped_delivery_result, -ECANCELED);
-	zassert_true(mock_backend.cancelled);
+	zassert_equal(stopped_delivery_result, -EBUSY);
+	zassert_false(mock_backend.cancelled);
 	zassert_ok(record_store_validate(RECORD_STORE_PRODUCT, pending.id, &validated));
 	zassert_equal(audio_stops, 1);
 	zassert_equal(metadata.id, 777);

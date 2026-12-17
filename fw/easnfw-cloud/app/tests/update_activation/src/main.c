@@ -1,3 +1,7 @@
+/**
+ * @file main.c
+ * @brief Test firmware-update activation and peer coordination.
+ */
 #include "connectivity.h"
 #include "mock_update_service.h"
 #include "update_attempt.h"
@@ -26,6 +30,7 @@ static atomic_t lose_reboot_response;
 static atomic_t source_active;
 static atomic_t activations;
 
+/** @brief Provide the test wrapper for sys reboot. */
 FUNC_NORETURN void __wrap_sys_reboot(int type)
 {
 	zassert_equal(type, SYS_REBOOT_COLD);
@@ -34,6 +39,7 @@ FUNC_NORETURN void __wrap_sys_reboot(int type)
 	CODE_UNREACHABLE;
 }
 
+/** @brief Provide the cloud update attempt get test fixture. */
 int cloud_update_attempt_get(struct cloud_update_attempt *attempt)
 {
 	*attempt = (struct cloud_update_attempt) {
@@ -44,6 +50,7 @@ int cloud_update_attempt_get(struct cloud_update_attempt *attempt)
 	return 0;
 }
 
+/** @brief Provide the cloud update attempt pending test fixture. */
 int cloud_update_attempt_pending(const struct cloud_update_attempt *attempt)
 {
 	zassert_equal(attempt->state, CLOUD_UPDATE_ATTEMPT_PREPARED);
@@ -51,6 +58,7 @@ int cloud_update_attempt_pending(const struct cloud_update_attempt *attempt)
 	return 0;
 }
 
+/** @brief Provide the cloud update attempt cancel test fixture. */
 int cloud_update_attempt_cancel(const struct cloud_update_attempt *attempt)
 {
 	ARG_UNUSED(attempt);
@@ -58,6 +66,7 @@ int cloud_update_attempt_cancel(const struct cloud_update_attempt *attempt)
 	return 0;
 }
 
+/** @brief Provide the cloud update attempt resolve test fixture. */
 int cloud_update_attempt_resolve(const struct cloud_update_attempt *attempt,
 				 const struct fw_receiver_status *status,
 				 const struct fw_trial *trial)
@@ -69,12 +78,14 @@ int cloud_update_attempt_resolve(const struct cloud_update_attempt *attempt,
 	return 0;
 }
 
+/** @brief Provide the cloud connectivity get test fixture. */
 int cloud_connectivity_get(struct cloud_connectivity_status *status)
 {
 	*status = (struct cloud_connectivity_status) {.state = CLOUD_CONNECTIVITY_REGISTERED};
 	return 0;
 }
 
+/** @brief Provide the cloud update source status test fixture. */
 int cloud_update_source_status(struct mock_update_status *status)
 {
 	*status = (struct mock_update_status) {
@@ -84,6 +95,7 @@ int cloud_update_source_status(struct mock_update_status *status)
 	return 0;
 }
 
+/** @brief Provide the fw upgrade image version test fixture. */
 int fw_upgrade_image_version(bool secondary, struct fw_image_version *version)
 {
 	ARG_UNUSED(secondary);
@@ -91,18 +103,21 @@ int fw_upgrade_image_version(bool secondary, struct fw_image_version *version)
 	return 0;
 }
 
+/** @brief Provide the fw trial get test fixture. */
 int fw_trial_get(struct fw_trial *trial)
 {
 	*trial = (struct fw_trial) {.result = FW_TRIAL_CONFIRMED, .session_id = {3}};
 	return 0;
 }
 
+/** @brief Provide the cloud update peer trial get test fixture. */
 int cloud_update_peer_trial_get(struct fw_trial *trial, int *operation_error)
 {
 	*operation_error = 0;
 	return fw_trial_get(trial);
 }
 
+/** @brief Provide the cloud update peer quiesce test fixture. */
 int cloud_update_peer_quiesce(enum ifl_update_quiesce_operation operation,
 			      const uint8_t *session_id, uint32_t lease_ms, uint8_t *flags,
 			      int *scan_error, int *operation_error)
@@ -122,6 +137,7 @@ int cloud_update_peer_quiesce(enum ifl_update_quiesce_operation operation,
 	return 0;
 }
 
+/** @brief Provide the cloud update peer request test fixture. */
 int cloud_update_peer_request(const uint8_t *request, size_t length,
 			      struct fw_receiver_status *status, int *operation_error)
 {
@@ -144,6 +160,7 @@ int cloud_update_peer_request(const uint8_t *request, size_t length,
 	return 0;
 }
 
+/** @brief Provide the fw receiver protocol handle test fixture. */
 int fw_receiver_protocol_handle(const uint8_t *request, size_t length, uint8_t *response)
 {
 	const size_t header = 1U + 2U * FW_RECEIVER_ID_SIZE;
@@ -158,6 +175,7 @@ int fw_receiver_protocol_handle(const uint8_t *request, size_t length, uint8_t *
 	return 0;
 }
 
+/** @brief Provide the cloud update transfer start test fixture. */
 int cloud_update_transfer_start(struct cloud_update_transfer *transfer,
 				enum mock_update_target target,
 				const struct mock_update_version *installed)
@@ -171,6 +189,7 @@ int cloud_update_transfer_start(struct cloud_update_transfer *transfer,
 	return 0;
 }
 
+/** @brief Provide the cloud update transfer activate test fixture. */
 int cloud_update_transfer_activate(struct cloud_update_transfer *transfer)
 {
 	atomic_inc(&activations);
@@ -179,6 +198,7 @@ int cloud_update_transfer_activate(struct cloud_update_transfer *transfer)
 	return 0;
 }
 
+/** @brief Provide the cloud update transfer step test fixture. */
 int cloud_update_transfer_step(struct cloud_update_transfer *transfer,
 			       cloud_update_exchange_fn exchange, void *context)
 {
@@ -189,6 +209,7 @@ int cloud_update_transfer_step(struct cloud_update_transfer *transfer,
 	return 0;
 }
 
+/** @brief Provide the cloud update transfer cancel test fixture. */
 int cloud_update_transfer_cancel(struct cloud_update_transfer *transfer,
 				 cloud_update_exchange_fn exchange, void *context)
 {

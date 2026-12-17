@@ -1,3 +1,7 @@
+/**
+ * @file reset_store.c
+ * @brief Persist reset history in non-volatile storage.
+ */
 #include "reset_store.h"
 
 #include "nvs/nvs_store.h"
@@ -7,6 +11,7 @@
 
 K_MUTEX_DEFINE(reset_store_mutex);
 
+/** @brief Read reset history from non-volatile storage. */
 static int read_history(enum nvs_store_entry id, struct reset_history *history)
 {
 	uint8_t encoded[RESET_HISTORY_ENCODED_SIZE];
@@ -27,6 +32,7 @@ int reset_store_read(struct reset_history *history)
 	return read_history(NVS_STORE_RESET_HISTORY, history);
 }
 
+/** @brief Prepare reset history for persistence. */
 static int prepare_history(enum nvs_store_entry id, uint64_t uptime_ms,
 			   uint64_t min_interval_ms, uint32_t error, bool *allowed)
 {

@@ -1,3 +1,7 @@
+/**
+ * @file cloud_readiness.h
+ * @brief EASNFW-SENSOR cloud-readiness state interface.
+ */
 #ifndef EASNFW_SENSOR_CLOUD_READINESS_H
 #define EASNFW_SENSOR_CLOUD_READINESS_H
 

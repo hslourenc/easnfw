@@ -1,3 +1,7 @@
+/**
+ * @file main.c
+ * @brief Test periodic acquisition behavior.
+ */
 #include "acquisition.h"
 #include "error_handling/error_handling.h"
 #include "ifl/ifl.h"
@@ -17,21 +21,25 @@ static atomic_t paused_attempts;
 static int64_t capture_times[4];
 K_SEM_DEFINE(fatal_reported, 0, 1);
 
+/** @brief Provide the acquisition is stopped test fixture. */
 bool acquisition_is_stopped(void)
 {
 	return atomic_get(&stopped) != 0;
 }
 
+/** @brief Provide the acquisition is paused test fixture. */
 bool acquisition_is_paused(void)
 {
 	return atomic_get(&paused) != 0;
 }
 
+/** @brief Provide the acquisition stop test fixture. */
 void acquisition_stop(void)
 {
 	atomic_set(&stopped, 1);
 }
 
+/** @brief Provide the ifl cloud status get test fixture. */
 int ifl_cloud_status_get(struct cloud_connectivity_status *status, struct ifl_tx_result *result)
 {
 	ARG_UNUSED(result);
@@ -46,6 +54,7 @@ int ifl_cloud_status_get(struct cloud_connectivity_status *status, struct ifl_tx
 	return 0;
 }
 
+/** @brief Provide the acquisition capture with source test fixture. */
 int acquisition_capture_with_source(enum record_store_area area, uint64_t utc_ms,
 				    enum ifl_utc_source utc_source, uint32_t duration_seconds,
 				    struct record_metadata *metadata)
@@ -73,6 +82,7 @@ int acquisition_capture_with_source(enum record_store_area area, uint64_t utc_ms
 	return 0;
 }
 
+/** @brief Provide the error handling report test fixture. */
 int error_handling_report(enum easnfw_error error)
 {
 	atomic_inc(&reports);

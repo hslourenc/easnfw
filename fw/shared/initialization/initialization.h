@@ -1,3 +1,7 @@
+/**
+ * @file initialization.h
+ * @brief Shared firmware initialization interface.
+ */
 #ifndef EASNFW_INITIALIZATION_H
 #define EASNFW_INITIALIZATION_H
 

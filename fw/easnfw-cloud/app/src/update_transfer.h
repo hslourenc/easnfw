@@ -1,3 +1,7 @@
+/**
+ * @file update_transfer.h
+ * @brief Firmware image transfer interface.
+ */
 #ifndef EASNFW_CLOUD_UPDATE_TRANSFER_H
 #define EASNFW_CLOUD_UPDATE_TRANSFER_H
 

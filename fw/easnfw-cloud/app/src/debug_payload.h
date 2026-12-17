@@ -1,3 +1,7 @@
+/**
+ * @file debug_payload.h
+ * @brief Diagnostic payload collection and publication interface.
+ */
 #ifndef EASNFW_CLOUD_DEBUG_PAYLOAD_H
 #define EASNFW_CLOUD_DEBUG_PAYLOAD_H
 

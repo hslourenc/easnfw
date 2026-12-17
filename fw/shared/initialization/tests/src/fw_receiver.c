@@ -1,3 +1,7 @@
+/**
+ * @file fw_receiver.c
+ * @brief Test firmware receiver initialization and lifecycle.
+ */
 #include "fw_upgrade/receiver.h"
 #include "fw_upgrade/receiver_protocol.h"
 #include "fw_upgrade/fw_upgrade.h"
@@ -51,6 +55,7 @@ static void prepare_contract_images(uint8_t image[80])
 	flash_area_close(area);
 }
 
+/** @brief Force trial write to fail in the test. */
 static int fail_trial_write(const struct device *dev, off_t offset, uint8_t data)
 {
 	ARG_UNUSED(dev);
@@ -59,6 +64,7 @@ static int fail_trial_write(const struct device *dev, off_t offset, uint8_t data
 	return -EIO;
 }
 
+/** @brief Wait for phase. */
 static void await_phase(enum fw_receiver_phase expected, struct fw_receiver_status *status)
 {
 	for (int i = 0; i < 500; ++i) {

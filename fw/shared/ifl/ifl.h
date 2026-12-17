@@ -1,3 +1,7 @@
+/**
+ * @file ifl.h
+ * @brief Inter-firmware link protocol and transmission interface.
+ */
 #ifndef EASNFW_IFL_H
 #define EASNFW_IFL_H
 

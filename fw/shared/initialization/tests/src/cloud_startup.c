@@ -1,3 +1,7 @@
+/**
+ * @file cloud_startup.c
+ * @brief Test EASNFW-CLOUD startup initialization.
+ */
 #include "connectivity.h"
 #include "debug_payload.h"
 
@@ -14,11 +18,13 @@ static int debug_result;
 static int connectivity_result;
 static bool confirmation_allowed;
 
+/** @brief Provide the test wrapper for cloud debug start. */
 int __wrap_cloud_debug_start(void)
 {
 	return cloud_startup_test ? debug_result : __real_cloud_debug_start();
 }
 
+/** @brief Provide the test wrapper for cloud connectivity start. */
 int __wrap_cloud_connectivity_start(bool confirm_image)
 {
 	if (!cloud_startup_test) {

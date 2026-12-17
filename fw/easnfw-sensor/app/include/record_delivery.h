@@ -1,3 +1,7 @@
+/**
+ * @file record_delivery.h
+ * @brief EASNFW-SENSOR stored-record delivery interface.
+ */
 #ifndef EASNFW_RECORD_DELIVERY_H
 #define EASNFW_RECORD_DELIVERY_H
 

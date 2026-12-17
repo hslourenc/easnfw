@@ -352,8 +352,8 @@ Implementation
   and error reporting.
 * ``fw/shared/ifl/ifl.c`` - owns IFL request admission, request records and
   frame encoding.
-* ``fw/shared/ifl/ifl_uart.c`` - owns asynchronous UART buffers, events and
-  transmission.
+* ``fw/shared/ifl/ifl_uart.c`` - owns asynchronous UART buffers, events,
+  transmission and natural-verification queue telemetry.
 * ``fw/shared/ifl/thread_ifl_parser.c`` - queues decoded frames from received
   chunks.
 * ``fw/shared/ifl/ifl_parser.c`` - assembles, bounds and decodes incremental
@@ -377,6 +377,9 @@ Implementation
 * `Zephyr semaphores
   <https://docs.zephyrproject.org/latest/kernel/services/synchronization/semaphores.html>`__
   provide worker signaling and timed waits.
+* `Zephyr random API
+  <https://docs.zephyrproject.org/latest/services/crypto/random/index.html>`__
+  provides the natural-verification telemetry boot identifier.
 
 Verification
 ^^^^^^^^^^^^

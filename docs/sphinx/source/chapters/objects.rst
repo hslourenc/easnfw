@@ -96,8 +96,9 @@ under storage exclusion. It retains valid and unsupported records and reports
 filesystem errors. After initial EASNFW-CLOUD readiness, the delivery worker
 cleans up invalid product records and scans for pending records with persistent
 identities. Normal builds have no backend, so valid records remain on the
-card. Verification images do not automatically deliver product records; their
-simulated backend creates no cloud copy.
+card. Instrumented verification images do not automatically deliver product
+records. Natural verification images do; their simulated backend creates no
+cloud copy.
 
 The version 3 header is 100 bytes, followed by little-endian PCM16 audio and a
 12-byte commit footer. Offsets 0–59 retain the version 2 fields. Bytes 60–91

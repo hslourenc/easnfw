@@ -1,3 +1,7 @@
+/**
+ * @file sd_storage.c
+ * @brief Store microphone captures as WAV files on SD.
+ */
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -13,6 +17,7 @@
 
 LOG_MODULE_REGISTER(mic_testbed_storage, LOG_LEVEL_INF);
 
+/** SD disk mount path and capture-file naming limits. */
 #define DISK_NAME "SD"
 #define MOUNT_POINT "/" DISK_NAME ":"
 #define CAPTURE_DIRECTORY MOUNT_POINT "/easn"
@@ -34,12 +39,14 @@ static uint16_t capture_channels;
 static uint16_t capture_bits_per_sample;
 static bool capture_open;
 
+/** @brief Write le16. */
 static void write_le16(uint8_t *destination, uint16_t value)
 {
 	destination[0] = (uint8_t)value;
 	destination[1] = (uint8_t)(value >> 8);
 }
 
+/** @brief Write le32. */
 static void write_le32(uint8_t *destination, uint32_t value)
 {
 	destination[0] = (uint8_t)value;
@@ -48,6 +55,7 @@ static void write_le32(uint8_t *destination, uint32_t value)
 	destination[3] = (uint8_t)(value >> 24);
 }
 
+/** @brief Handle build wav header. */
 static void build_wav_header(uint8_t header[WAV_HEADER_SIZE])
 {
 	const uint16_t block_align = capture_channels *
@@ -70,6 +78,7 @@ static void build_wav_header(uint8_t header[WAV_HEADER_SIZE])
 	write_le32(&header[40], audio_data_bytes);
 }
 
+/** @brief Write all bytes to the open record file. */
 static int write_all(const void *data, size_t size)
 {
 	const uint8_t *cursor = data;
@@ -90,6 +99,7 @@ static int write_all(const void *data, size_t size)
 	return 0;
 }
 
+/** @brief Handle select capture paths. */
 static int select_capture_paths(void)
 {
 	struct fs_dirent entry;
@@ -255,6 +265,7 @@ int sd_storage_abort_capture(void)
 	return 0;
 }
 
+/** @brief Handle sd storage capture path. */
 const char *sd_storage_capture_path(void)
 {
 	return committed_path;

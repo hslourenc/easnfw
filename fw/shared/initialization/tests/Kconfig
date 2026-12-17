@@ -9,6 +9,9 @@ config EASNFW_IMG_TYPE_VERIF
 	bool
 	default y
 
+config EASNFW_NATURAL_TELEMETRY
+	default y
+
 config EASNFW_CLOUD
 	bool
 	default y

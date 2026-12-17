@@ -1,3 +1,7 @@
+/**
+ * @file upload.c
+ * @brief Prepare and submit verification firmware uploads.
+ */
 #include "upload.h"
 
 #include "fw_upgrade/fw_upgrade.h"

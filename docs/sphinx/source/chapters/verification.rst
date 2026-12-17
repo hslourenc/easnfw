@@ -27,6 +27,82 @@ the repository root with::
 The unit tests deliberately exercise failure reporting, so error messages in
 their output do not by themselves indicate a failed test run.
 
+.. _natural_verification_images:
+
+Natural Verification Images
+===========================
+
+Build both applications with ``-DEXTRA_CONF_FILE=natural.conf`` as described
+in :doc:`developing_easnfw`. These images use debug logging and normal
+automatic acquisition and delivery, without EASNFW-SENSOR-SHELL or automatic
+firmware updates. EASNFW-CLOUD simulates the delivery backend and injects
+transmission failures; no actual cloud delivery is exercised.
+The kernel and particularly chatty storage and audio drivers are limited to
+INFO to reduce serial log loss during acquisition.
+
+For each valid online delivery attempt, the simulated backend selects a
+failure with approximately 10% probability. A selected attempt fails once,
+either before or after processing a begin, data block or finish operation.
+The operation is chosen over the remaining payload byte positions plus the
+begin and finish boundaries, so large records do not incur a failure
+decision for every block. Repeated begins before progress retain the same
+decision; a resumed attempt after progress gets a new decision. Cancellation
+is not injected. A post-processing failure models an ambiguous acknowledgment
+at the backend interface: it returns a temporary error, rather than physically
+dropping an IFL response or reproducing a network timeout.
+
+.. warning::
+
+   Simulated acknowledgment allows product records to be deleted even though
+   no cloud copy exists. Use only disposable data.
+
+For acquisition and IFL observations, capture each board's USB serial output
+separately at 115200 baud. Identify each port by its USB device identity, not
+just a potentially changing ``/dev/ttyACM`` number. For example, with pyserial
+installed, run each command in its own terminal, replacing the port and log
+path as appropriate::
+
+   python -m serial.tools.miniterm SENSOR_PORT 115200 --raw | tee sensor.log
+   python -m serial.tools.miniterm CLOUD_PORT 115200 --raw | tee cloud.log
+
+Start capture before resetting the boards, keep both captures running for the
+whole observation, and exit each terminal with Ctrl+]. Keep the firmware
+versions, effective configuration, board identities, reset times and both
+complete logs with the results. Only one program can reliably consume each
+port at a time.
+
+``ACQUISITION_START`` reports a sequence number, monotonic milliseconds and
+record ID after the audio device starts. Subtract successive timestamps on the
+same boot to measure start-to-start periods. ``ACQUISITION_COMPLETE`` reports
+the record ID, audio byte count and monotonic milliseconds after the record
+has been committed and closed successfully. ``IFL_RX`` reports a boot ID,
+report sequence, monotonic time, cumulative queue high-water mark, queue
+drops and receive-loss events. The counters reset at UART initialization;
+loss events include UART restarts, not only queue drops. A zero high-water
+mark can occur when received chunks are handed directly to a waiting consumer.
+``CONNECTIVITY`` and ``CLOUD_STATUS`` report changes observed while polling
+EASNFW-CLOUD readiness, using :c:enum:`cloud_connectivity_state` and
+:c:enum:`ifl_utc_source` values. Brief transitions between polls may be
+missed; EASNFW-SENSOR stops polling after readiness is reached.
+``RECORD_DELIVERY_START`` identifies each product-record delivery attempt.
+Full-record validation and new delivery attempts defer while a record writer
+is active, preventing SD reads from blocking the audio consumer. The delivery
+worker retries after the configured polling interval; expected storage-busy
+deferrals are debug messages rather than errors.
+EASNFW-SENSOR logs ``RESET_CAUSE`` using Zephyr's hardware reset-cause flags.
+The flags are not cleared by this log and can accumulate across resets; they
+are evidence to interpret with the boot history, not a per-boot diagnosis.
+Sequence gaps, reported logger drops, missing boot output, or incomplete
+capture invalidate affected measurements. Serial transport and host-side loss
+are not always detectable; retain the raw logs and do not infer zero loss
+solely from the absence of a warning.
+
+The normal track duration and inter-track interval remain unchanged. A
+shortened-interval build is suitable only for a smoke check, not for measuring
+normal acquisition timing. See :ref:`limitation_acquisition_scheduling` and
+:ref:`limitation_ifl_rx_queue`; the longer validation and its acceptance
+criteria remain to be defined.
+
 .. _native_test_usage:
 
 Running Native Tests
@@ -158,10 +234,11 @@ that require interaction with EASNFW-SENSOR.
 .. warning::
 
    The EASNFW-CLOUD simulated-delivery IFL endpoint is present only in
-   verification builds. Verification images do not automatically deliver
-   product records; their cases use disposable records. The endpoint accepts bounded blocks
-   only while LTE-M is registered and acknowledges a complete stream after
-   checking its CRC32.
+   instrumented and natural verification builds. Instrumented verification
+   images do not automatically deliver product records; their cases use
+   disposable records. Natural verification images do automatically deliver
+   product records. The endpoint accepts bounded blocks only while LTE-M is
+   registered and acknowledges a complete stream after checking its CRC32.
    The endpoint keeps its state and latest block in RAM, does not retain a
    complete payload and does not send it to a cloud platform. Its acknowledgment
    is not evidence of a real cloud copy. The native tests use the same endpoint

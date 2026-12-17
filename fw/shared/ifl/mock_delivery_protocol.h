@@ -1,3 +1,7 @@
+/**
+ * @file mock_delivery_protocol.h
+ * @brief Inter-firmware protocol for simulated delivery.
+ */
 #ifndef EASNFW_MOCK_DELIVERY_PROTOCOL_H
 #define EASNFW_MOCK_DELIVERY_PROTOCOL_H
 

@@ -1,3 +1,7 @@
+/**
+ * @file ifl_uart.h
+ * @brief Inter-firmware link UART transport interface.
+ */
 #ifndef EASNFW_IFL_UART_H
 #define EASNFW_IFL_UART_H
 
@@ -36,6 +40,22 @@ int ifl_uart_rx_cleanup(k_timeout_t timeout);
  * @return 0 on success, or a negative error code.
  */
 int ifl_uart_send(const struct ifl_frame *frame);
+
+#ifdef CONFIG_EASNFW_NATURAL_TELEMETRY
+/** Cumulative receive observations since the most recent UART initialization. */
+struct ifl_uart_telemetry {
+	uint32_t peak;
+	uint64_t queue_drops;
+	uint64_t loss_events;
+};
+
+/**
+ * @brief Obtain a synchronized receive-queue telemetry snapshot.
+ *
+ * @param stats Destination for the snapshot.
+ */
+void ifl_uart_telemetry_get(struct ifl_uart_telemetry *stats);
+#endif
 
 #ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
 /** Verification counters for receive buffer handoff. */

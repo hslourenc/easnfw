@@ -1,3 +1,7 @@
+/**
+ * @file fw_upgrade.c
+ * @brief Test firmware upgrade initialization and bootloader calls.
+ */
 #include "fw_upgrade/fw_upgrade.h"
 
 #include <errno.h>
@@ -22,21 +26,25 @@ static int swap_type = BOOT_SWAP_TYPE_NONE;
 static uint8_t secondary_major = 1;
 static int upgrade_request_error;
 
+/** @brief Set the upgrade request error condition for the test. */
 void test_set_upgrade_request_error(int error)
 {
 	upgrade_request_error = error;
 }
 
+/** @brief Set the secondary major condition for the test. */
 void test_set_secondary_major(uint8_t major)
 {
 	secondary_major = major;
 }
 
+/** @brief Set the image confirmed condition for the test. */
 void test_set_image_confirmed(bool value)
 {
 	confirmed = value;
 }
 
+/** @brief Provide the test wrapper for boot read bank header. */
 int __wrap_boot_read_bank_header(uint8_t area_id, struct mcuboot_img_header *header,
 				 size_t header_size)
 {
@@ -51,32 +59,38 @@ int __wrap_boot_read_bank_header(uint8_t area_id, struct mcuboot_img_header *hea
 	return 0;
 }
 
+/** @brief Provide the test wrapper for boot fetch active slot. */
 uint8_t __wrap_boot_fetch_active_slot(void)
 {
 	return PARTITION_ID(slot1_partition);
 }
 
+/** @brief Configure release automatic pending for the test. */
 void test_release_automatic_pending(void)
 {
 	swap_type = BOOT_SWAP_TYPE_NONE;
 	zassert_ok(real_fw_upgrade_cancel(FW_UPGRADE_OWNER_AUTOMATIC));
 }
 
+/** @brief Provide the boot is img confirmed test fixture. */
 bool boot_is_img_confirmed(void)
 {
 	return confirmed;
 }
 
+/** @brief Provide the mcuboot swap type test fixture. */
 int mcuboot_swap_type(void)
 {
 	return swap_type;
 }
 
+/** @brief Provide the boot write img confirmed test fixture. */
 int boot_write_img_confirmed(void)
 {
 	return 0;
 }
 
+/** @brief Provide the boot request upgrade test fixture. */
 int boot_request_upgrade(int permanent)
 {
 	zassert_equal(permanent, BOOT_UPGRADE_TEST);
@@ -87,6 +101,7 @@ int boot_request_upgrade(int permanent)
 	return 0;
 }
 
+/** @brief Provide the boot get area trailer status offset test fixture. */
 ssize_t boot_get_area_trailer_status_offset(uint8_t area_id)
 {
 	zassert_equal(area_id, PARTITION_ID(slot1_partition));
@@ -116,6 +131,7 @@ static void write_contract_slot(uint8_t area_id, const uint8_t *image, size_t le
 	flash_area_close(area);
 }
 
+/** @brief Provide the write contract image test fixture. */
 static void write_contract_image(const uint8_t *image, size_t length)
 {
 	write_contract_slot(PARTITION_ID(slot1_partition), image, length);

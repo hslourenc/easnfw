@@ -1,3 +1,7 @@
+/**
+ * @file main.c
+ * @brief Test shared error handling and reset history.
+ */
 #include "error_handling/error_handling.h"
 #include "error_handling/diagnostic_message.h"
 #include "error_handling/diagnostic_store.h"
@@ -85,6 +89,7 @@ static const struct log_backend_api capture_log_api = {
 
 LOG_BACKEND_DEFINE(nonfatal_log_backend, capture_log_api, false);
 
+/** @brief Provide the diagnostic context get test fixture. */
 void diagnostic_context_get(struct diagnostic_context *context)
 {
 	context->component = DIAGNOSTIC_COMPONENT_SENSOR;
@@ -94,6 +99,7 @@ void diagnostic_context_get(struct diagnostic_context *context)
 	context->sensor.acquisition_stopped = 1;
 }
 
+/** @brief Provide the reset store prepare test fixture. */
 int reset_store_prepare(uint64_t uptime_ms, uint64_t min_interval_ms,
 			uint32_t error, bool *allowed)
 {
@@ -105,6 +111,7 @@ int reset_store_prepare(uint64_t uptime_ms, uint64_t min_interval_ms,
 	return prepare_result;
 }
 
+/** @brief Provide the reset store verification prepare test fixture. */
 int reset_store_verification_prepare(uint64_t uptime_ms, uint64_t min_interval_ms,
 				     uint32_t error, bool *allowed)
 {
@@ -116,12 +123,14 @@ int reset_store_verification_prepare(uint64_t uptime_ms, uint64_t min_interval_m
 	return prepare_result;
 }
 
+/** @brief Provide the test wrapper for error policy reboot. */
 void __wrap_error_policy_reboot(void)
 {
 	zassert_true(notify_calls > 0);
 	reboot_calls++;
 }
 
+/** @brief Provide the test wrapper for error handling notify peer. */
 void __wrap_error_handling_notify_peer(void)
 {
 	notify_calls++;
@@ -131,11 +140,13 @@ void __wrap_error_handling_notify_peer(void)
 	}
 }
 
+/** @brief Provide the ifl init status get test fixture. */
 enum ifl_init_status ifl_init_status_get(void)
 {
 	return IFL_INIT_STATUS_SUCCESS;
 }
 
+/** @brief Provide the nvs store write test fixture. */
 int nvs_store_write(enum nvs_store_entry id, const void *data, size_t length)
 {
 	uint8_t *destination;
@@ -155,6 +166,7 @@ int nvs_store_write(enum nvs_store_entry id, const void *data, size_t length)
 	return 0;
 }
 
+/** @brief Provide the nvs store read test fixture. */
 int nvs_store_read(enum nvs_store_entry id, void *data, size_t length)
 {
 	const uint8_t *source;
@@ -171,11 +183,13 @@ int nvs_store_read(enum nvs_store_entry id, void *data, size_t length)
 	return 0;
 }
 
+/** @brief Provide the error handling on fatal test fixture. */
 void error_handling_on_fatal(void)
 {
 	atomic_inc(&stop_calls);
 }
 
+/** @brief Provide the error handling publish diagnostic test fixture. */
 int error_handling_publish_diagnostic(const struct error_diagnostic *snapshot, int persist_error)
 {
 	bool observe_real = snapshot->error == ERR_NVS_INIT_FAILED &&

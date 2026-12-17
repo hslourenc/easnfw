@@ -1,3 +1,7 @@
+/**
+ * @file update_service.h
+ * @brief EASNFW-CLOUD firmware-update service interface.
+ */
 #ifndef EASNFW_CLOUD_UPDATE_SERVICE_H
 #define EASNFW_CLOUD_UPDATE_SERVICE_H
 

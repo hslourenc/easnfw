@@ -1,3 +1,7 @@
+/**
+ * @file msgqueues.h
+ * @brief Declare shared firmware message queues.
+ */
 #ifndef EASNFW_MSGQUEUES_H
 #define EASNFW_MSGQUEUES_H
 

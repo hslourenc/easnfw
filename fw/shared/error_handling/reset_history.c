@@ -1,3 +1,7 @@
+/**
+ * @file reset_history.c
+ * @brief Encode, decode and prepare reset history.
+ */
 #include "reset_history.h"
 
 #include <errno.h>
@@ -5,10 +9,12 @@
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/crc.h>
 
+/** Magic, version and CRC offset of the serialized reset-history record. */
 #define RESET_HISTORY_MAGIC 0x45525354U
 #define RESET_HISTORY_VERSION 1U
 #define RESET_HISTORY_CRC_OFFSET 52U
 
+/** @brief Validate reset-history data. */
 static bool history_valid(const struct reset_history *history)
 {
 	return history->count <= RESET_HISTORY_CAPACITY &&

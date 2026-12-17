@@ -1,3 +1,7 @@
+/**
+ * @file fw_upgrade.c
+ * @brief Manage firmware image upgrades and MCUboot requests.
+ */
 #include "fw_upgrade.h"
 
 #if defined(CONFIG_EASNFW_AUTOMATIC_UPDATE_RECEIVER) || \

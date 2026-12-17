@@ -1,3 +1,7 @@
+/**
+ * @file receiver.h
+ * @brief Firmware image receiver interface.
+ */
 #ifndef EASNFW_FW_UPGRADE_RECEIVER_H
 #define EASNFW_FW_UPGRADE_RECEIVER_H
 

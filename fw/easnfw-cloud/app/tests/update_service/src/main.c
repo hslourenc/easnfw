@@ -1,3 +1,7 @@
+/**
+ * @file main.c
+ * @brief Test EASNFW-CLOUD firmware-update service behavior.
+ */
 #include "connectivity.h"
 #include "mock_update_service.h"
 #include "update_peer.h"
@@ -27,6 +31,7 @@ static atomic_t lose_cancel_response;
 static atomic_t cancel_requests;
 static int attempt_error;
 
+/** @brief Provide the cloud update attempt get test fixture. */
 int cloud_update_attempt_get(struct cloud_update_attempt *attempt)
 {
 	memset(attempt, 0, sizeof(*attempt));
@@ -39,6 +44,7 @@ int cloud_update_attempt_get(struct cloud_update_attempt *attempt)
 	return attempt_error;
 }
 
+/** @brief Provide the cloud update attempt resolve test fixture. */
 int cloud_update_attempt_resolve(const struct cloud_update_attempt *attempt,
 				 const struct fw_receiver_status *status,
 				 const struct fw_trial *trial)
@@ -50,6 +56,7 @@ int cloud_update_attempt_resolve(const struct cloud_update_attempt *attempt,
 	return 0;
 }
 
+/** @brief Provide the cloud update attempt cancel test fixture. */
 int cloud_update_attempt_cancel(const struct cloud_update_attempt *attempt)
 {
 	zassert_true(attempt->state == CLOUD_UPDATE_ATTEMPT_PREPARED ||
@@ -58,6 +65,7 @@ int cloud_update_attempt_cancel(const struct cloud_update_attempt *attempt)
 	return 0;
 }
 
+/** @brief Provide the cloud update attempt pending test fixture. */
 int cloud_update_attempt_pending(const struct cloud_update_attempt *attempt)
 {
 	zassert_equal(attempt->state, CLOUD_UPDATE_ATTEMPT_PREPARED);
@@ -65,12 +73,14 @@ int cloud_update_attempt_pending(const struct cloud_update_attempt *attempt)
 	return 0;
 }
 
+/** @brief Provide the fw trial get test fixture. */
 int fw_trial_get(struct fw_trial *trial)
 {
 	ARG_UNUSED(trial);
 	return -ENOTSUP;
 }
 
+/** @brief Provide the cloud update peer trial get test fixture. */
 int cloud_update_peer_trial_get(struct fw_trial *trial, int *operation_error)
 {
 	if (atomic_cas(&reboot_during_trial, 1, 0)) {
@@ -83,12 +93,14 @@ int cloud_update_peer_trial_get(struct fw_trial *trial, int *operation_error)
 	return 0;
 }
 
+/** @brief Provide the cloud connectivity get test fixture. */
 int cloud_connectivity_get(struct cloud_connectivity_status *status)
 {
 	*status = (struct cloud_connectivity_status) {.state = CLOUD_CONNECTIVITY_REGISTERED};
 	return 0;
 }
 
+/** @brief Provide the cloud update source status test fixture. */
 int cloud_update_source_status(struct mock_update_status *status)
 {
 	*status = (struct mock_update_status) {
@@ -98,6 +110,7 @@ int cloud_update_source_status(struct mock_update_status *status)
 	return 0;
 }
 
+/** @brief Provide the fw upgrade image version test fixture. */
 int fw_upgrade_image_version(bool secondary, struct fw_image_version *version)
 {
 	ARG_UNUSED(secondary);
@@ -105,6 +118,7 @@ int fw_upgrade_image_version(bool secondary, struct fw_image_version *version)
 	return 0;
 }
 
+/** @brief Provide the cloud update peer request test fixture. */
 int cloud_update_peer_request(const uint8_t *request, size_t length,
 			      struct fw_receiver_status *status, int *operation_error)
 {
@@ -130,6 +144,7 @@ int cloud_update_peer_request(const uint8_t *request, size_t length,
 	return lost ? -ETIMEDOUT : 0;
 }
 
+/** @brief Provide the fw receiver protocol handle test fixture. */
 int fw_receiver_protocol_handle(const uint8_t *request, size_t length, uint8_t *response)
 {
 	ARG_UNUSED(request);
@@ -138,6 +153,7 @@ int fw_receiver_protocol_handle(const uint8_t *request, size_t length, uint8_t *
 	return -ENOTSUP;
 }
 
+/** @brief Provide the cloud update transfer start test fixture. */
 int cloud_update_transfer_start(struct cloud_update_transfer *transfer,
 				enum mock_update_target target,
 				const struct mock_update_version *installed)
@@ -149,6 +165,7 @@ int cloud_update_transfer_start(struct cloud_update_transfer *transfer,
 	return 0;
 }
 
+/** @brief Provide the cloud update transfer step test fixture. */
 int cloud_update_transfer_step(struct cloud_update_transfer *transfer,
 			       cloud_update_exchange_fn exchange, void *context)
 {
@@ -166,6 +183,7 @@ int cloud_update_transfer_step(struct cloud_update_transfer *transfer,
 	return 0;
 }
 
+/** @brief Provide the cloud update transfer cancel test fixture. */
 int cloud_update_transfer_cancel(struct cloud_update_transfer *transfer,
 				 cloud_update_exchange_fn exchange, void *context)
 {

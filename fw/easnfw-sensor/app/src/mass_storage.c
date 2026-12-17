@@ -1,3 +1,7 @@
+/**
+ * @file mass_storage.c
+ * @brief Initialize and report EASNFW-SENSOR mass-storage state.
+ */
 #include "mass_storage.h"
 
 #include <errno.h>

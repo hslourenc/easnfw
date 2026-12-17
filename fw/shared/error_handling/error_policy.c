@@ -1,3 +1,7 @@
+/**
+ * @file error_policy.c
+ * @brief Apply fatal-error and verification error policies.
+ */
 #include "error_policy.h"
 
 #include "diagnostic_store.h"
@@ -58,6 +62,7 @@ int error_policy_get(enum easnfw_error error, enum error_policy *policy)
 	return 0;
 }
 
+/** @brief Apply the fatal-error policy. */
 static int handle_fatal(enum easnfw_error error, bool verification)
 {
 	struct error_diagnostic snapshot;

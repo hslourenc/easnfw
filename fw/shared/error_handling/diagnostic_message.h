@@ -1,3 +1,7 @@
+/**
+ * @file diagnostic_message.h
+ * @brief Diagnostic message encoding interface.
+ */
 #ifndef EASNFW_DIAGNOSTIC_MESSAGE_H
 #define EASNFW_DIAGNOSTIC_MESSAGE_H
 
@@ -5,6 +9,7 @@
 
 /** Size and offset of a randomly generated fatal-event identity. */
 #define DIAGNOSTIC_MESSAGE_ID_SIZE 16U
+/** Byte offset of the fatal-event identity in the encoded message. */
 #define DIAGNOSTIC_MESSAGE_ID_OFFSET (18U + DIAGNOSTIC_CONTEXT_WIRE_SIZE)
 /** Encoded fatal snapshot with its persistence result and event identity. */
 #define DIAGNOSTIC_MESSAGE_SIZE (DIAGNOSTIC_MESSAGE_ID_OFFSET + DIAGNOSTIC_MESSAGE_ID_SIZE)

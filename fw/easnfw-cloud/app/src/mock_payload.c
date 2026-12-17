@@ -1,3 +1,7 @@
+/**
+ * @file mock_payload.c
+ * @brief Submit payloads through the simulated backend.
+ */
 #include "mock_payload.h"
 
 #include <errno.h>

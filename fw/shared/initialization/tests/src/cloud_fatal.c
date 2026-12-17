@@ -1,3 +1,7 @@
+/**
+ * @file cloud_fatal.c
+ * @brief Test EASNFW-CLOUD fatal-event initialization.
+ */
 #include "error_handling/error_handling.h"
 #include "fatal_peer.h"
 #include "ifl/ifl.h"
@@ -17,11 +21,13 @@ static bool response_timeout;
 static size_t response_length;
 static enum ifl_tx_request_status transmit_status;
 
+/** @brief Provide the test wrapper for ifl init status get. */
 enum ifl_init_status __wrap_ifl_init_status_get(void)
 {
 	return peer_test ? local_status : __real_ifl_init_status_get();
 }
 
+/** @brief Provide the test wrapper for ifl transmit sync. */
 enum ifl_tx_request_status __wrap_ifl_transmit_sync(const struct ifl_tx_params *params,
 						    struct ifl_tx_result *result)
 {

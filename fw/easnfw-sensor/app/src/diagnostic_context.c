@@ -1,3 +1,7 @@
+/**
+ * @file diagnostic_context.c
+ * @brief Provide the shared diagnostic context for EASNFW-SENSOR.
+ */
 #include "error_handling/diagnostic_store.h"
 
 #include "acquisition.h"

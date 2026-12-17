@@ -1,3 +1,7 @@
+/**
+ * @file cloud_readiness.c
+ * @brief Test EASNFW-SENSOR cloud-readiness initialization.
+ */
 #include "cloud_readiness.h"
 #include "ifl/ifl.h"
 
@@ -18,6 +22,7 @@ static atomic_t delivery_attempts;
 K_SEM_DEFINE(poll_completed, 0, 4);
 K_SEM_DEFINE(power_on_completed, 0, 1);
 
+/** @brief Provide the sensor power on queue test fixture. */
 int sensor_power_on_queue(void)
 {
 	zassert_true(atomic_get(&attempts) >= 4);
@@ -25,6 +30,7 @@ int sensor_power_on_queue(void)
 	return atomic_inc(&queue_attempts) == 0 ? -EIO : 0;
 }
 
+/** @brief Provide the sensor power on poll test fixture. */
 int sensor_power_on_poll(void)
 {
 	zassert_true(atomic_get(&queue_attempts) >= 2);
@@ -37,18 +43,21 @@ int sensor_power_on_poll(void)
 	return 0;
 }
 
+/** @brief Provide the record delivery start test fixture. */
 int record_delivery_start(void)
 {
 	zassert_true(atomic_get(&queue_attempts) >= 2);
 	return atomic_inc(&scheduling_attempts) == 0 ? -EIO : 0;
 }
 
+/** @brief Provide the periodic acquisition start test fixture. */
 int periodic_acquisition_start(void)
 {
 	zassert_true(atomic_get(&scheduling_attempts) >= 2);
 	return atomic_inc(&acquisition_attempts) == 0 ? -EIO : 0;
 }
 
+/** @brief Provide the test wrapper for ifl cloud status get. */
 int __wrap_ifl_cloud_status_get(struct cloud_connectivity_status *status,
 				struct ifl_tx_result *result)
 {

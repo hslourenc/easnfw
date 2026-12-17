@@ -1,3 +1,7 @@
+/**
+ * @file verification.c
+ * @brief Test verification service initialization and state.
+ */
 #include "initialization/initialization.h"
 #include "error_handling/diagnostic_message.h"
 #include "error_handling/diagnostic_store.h"
@@ -88,17 +92,20 @@ ZTEST(verification, test_ifl_stress_load_can_stop_and_restart)
 	}
 }
 
+/** @brief Provide the cloud update service start test fixture. */
 int cloud_update_service_start(void)
 {
 	return 0;
 }
 
+/** @brief Provide the cloud update service get test fixture. */
 int cloud_update_service_get(struct cloud_update_service_status *status)
 {
 	*status = update_status;
 	return 0;
 }
 
+/** @brief Provide the cloud update service cancel test fixture. */
 int cloud_update_service_cancel(const uint8_t *candidate_id)
 {
 	zassert_equal(candidate_id[0], 42);
@@ -241,16 +248,19 @@ ZTEST(verification, test_update_attempt_status_and_storage_error)
 	zassert_ok(cloud_update_attempt_cancel(&attempt));
 }
 
+/** @brief Set the fatal latched condition for the test. */
 void test_set_fatal_latched(bool latched)
 {
 	verification_fatal_latched = latched;
 }
 
+/** @brief Set the fatal query error condition for the test. */
 void test_set_fatal_query_error(int error)
 {
 	fatal_query_error = error;
 }
 
+/** @brief Provide the error handling fatal get test fixture. */
 int error_handling_fatal_get(enum easnfw_error *error)
 {
 	if (fatal_query_error != 0) {
@@ -263,6 +273,7 @@ int error_handling_fatal_get(enum easnfw_error *error)
 	return 0;
 }
 
+/** @brief Provide the error handling report verification test fixture. */
 int error_handling_report_verification(enum easnfw_error error)
 {
 	zassert_equal(error, ERR_ACQUISITION_BLOCKED);
@@ -274,6 +285,7 @@ int error_handling_report_verification(enum easnfw_error error)
 	return 0;
 }
 
+/** @brief Provide the error handling report verification reset test fixture. */
 int error_handling_report_verification_reset(void)
 {
 	verification_fatal_latched = true;
@@ -282,6 +294,7 @@ int error_handling_report_verification_reset(void)
 	return 0;
 }
 
+/** @brief Provide the error handling verification result test fixture. */
 int error_handling_verification_result(void)
 {
 	return verification_fatal_result;

@@ -1,3 +1,7 @@
+/**
+ * @file update_peer.h
+ * @brief EASNFW-SENSOR update-coordination interface.
+ */
 #ifndef EASNFW_CLOUD_UPDATE_PEER_H
 #define EASNFW_CLOUD_UPDATE_PEER_H
 

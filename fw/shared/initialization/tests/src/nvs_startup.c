@@ -1,3 +1,7 @@
+/**
+ * @file nvs_startup.c
+ * @brief Test non-volatile storage startup initialization.
+ */
 #include "initialization/initialization.h"
 
 #include <errno.h>

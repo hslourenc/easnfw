@@ -147,7 +147,9 @@ Context
 The Record Storage module uses the record format and separate verification
 namespace described in :ref:`record_storage_objects`. A completed record has
 the expected audio length and a valid commit footer and CRC. External access
-to the card while mounted is not supported.
+to the card while mounted is not supported. Full-record validation holds
+storage exclusion for its CRC reads, so it is deferred while any writer is
+active to avoid blocking streaming audio writes.
 
 Requirement Statement
 ^^^^^^^^^^^^^^^^^^^^^
@@ -163,6 +165,7 @@ When a record is written, the Record Storage module shall:
 
 When records are scanned, the Record Storage module shall:
 
+#. return a storage-busy error before validating a record if a writer is active
 #. report recognized files as valid, invalid or unsupported based on their
    format, length and CRC
 #. retain the files
@@ -197,9 +200,10 @@ Verification
 
 See :ref:`easnfw_sensor_req_006_test_cases`. Native tests exercise collisions,
 interrupted writes, corruption, write and close failures, and a full-length
-track on an isolated RAM disk. Cleanup, retention, unsupported versions and
-deletion failures are also exercised on the RAM disk; power-loss and physical
-card error handling are not established by these cases.
+track on an isolated RAM disk. Cleanup, retention, unsupported versions,
+validation deferral during capture and deletion failures are also exercised on
+the RAM disk; power-loss and physical card error handling are not established
+by these cases.
 
 .. _easnfw_sensor_req_010:
 
@@ -277,7 +281,8 @@ Implementation
 * ``fw/shared/ifl/thread_ifl_command_rx.c`` - dispatches commands and sends
   acknowledgments and responses.
 * ``fw/easnfw-cloud/app/src/mock_delivery_service.c`` - serializes and gates
-  simulated delivery requests.
+  simulated delivery requests and injects failures in natural verification
+  images.
 * ``fw/easnfw-cloud/app/src/mock_delivery.c`` - implements simulated transfer
   identity, offsets and completion checks.
 
@@ -292,6 +297,9 @@ Implementation
 * `Zephyr asynchronous UART
   <https://docs.zephyrproject.org/latest/hardware/peripherals/uart.html>`__
   provides receive and transmit APIs and terminal events.
+* `Zephyr random API
+  <https://docs.zephyrproject.org/latest/services/crypto/random/index.html>`__
+  selects simulated failures in natural verification images.
 
 Verification
 ^^^^^^^^^^^^
@@ -299,9 +307,10 @@ Verification
 See :ref:`easnfw_sensor_req_010_test_cases`. Native tests exercise interruption,
 retry, backend restart, lost completion responses and record replacement.
 Verification uses a simulated EASNFW-CLOUD delivery endpoint that creates no
-cloud copy and cannot confirm durable cloud storage. Verification images do
-not automatically deliver product records; board cases use disposable
-records.
+cloud copy and cannot confirm durable cloud storage. Instrumented
+verification images do not automatically deliver product records; board cases
+use disposable records. Natural verification images do deliver product
+records to the simulated backend.
 
 .. _easnfw_sensor_req_011:
 
@@ -387,8 +396,8 @@ The configured track length and inter-track interval are
 ``CONFIG_EASNFW_TRACK_LEN_SECONDS`` and
 ``CONFIG_EASNFW_INTER_TRACK_INTERVAL_SECONDS``. The track is stored using
 :ref:`easnfw_sensor_req_006` and uses the PCM pass-through described in
-:ref:`easnfw_sensor_req_007`. Verification images do not automatically
-create product records; their tests use disposable records.
+:ref:`easnfw_sensor_req_007`. Instrumented verification images do not
+automatically create product records; their tests use disposable records.
 An unavailable UTC is a waiting condition. A busy or temporarily unavailable
 capture is nonfatal. Storage full and invalid capture parameters are fatal
 errors not recoverable by reset; other capture failures are treated as
@@ -397,8 +406,8 @@ potentially recoverable by reset.
 Requirement Statement
 ^^^^^^^^^^^^^^^^^^^^^
 
-After scheduling pending records, except in verification images, the Cloud
-Readiness Thread shall start the Periodic Acquisition Thread.
+After scheduling pending records, except in instrumented verification images,
+the Cloud Readiness Thread shall start the Periodic Acquisition Thread.
 
 When the Periodic Acquisition Thread runs, it shall:
 

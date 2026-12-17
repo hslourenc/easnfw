@@ -1,3 +1,7 @@
+/**
+ * @file initialization.c
+ * @brief Initialize shared EASNFW firmware services.
+ */
 #include "initialization.h"
 
 #include "error_handling/error_handling.h"
@@ -29,6 +33,7 @@ static struct init_peer_handshake handshake;
 static struct ifl_tx_result handshake_tx_result;
 static uint8_t handshake_payload[IFL_FW_INFO_MAX_SIZE];
 
+/** @brief Report init error. */
 static void report_init_error(enum easnfw_error error)
 {
 	if (error_handling_report(error) != 0) {
@@ -52,6 +57,18 @@ int init_run(enum init_component component)
 	default:
 		return -EINVAL;
 	}
+#ifdef CONFIG_EASNFW_IMG_TYPE_NATURAL
+	if (component == INIT_COMPONENT_SENSOR) {
+		uint32_t reset_cause;
+
+		err = hwinfo_get_reset_cause(&reset_cause);
+		if (err == 0) {
+			LOG_INF("RESET_CAUSE flags=0x%08x", (unsigned int)reset_cause);
+		} else {
+			LOG_WRN("Cannot read reset cause: %d", err);
+		}
+	}
+#endif
 	nvs_err = nvs_store_init();
 	if (nvs_err != 0) {
 		LOG_ERR("Failed to initialize NVS: %d", nvs_err);

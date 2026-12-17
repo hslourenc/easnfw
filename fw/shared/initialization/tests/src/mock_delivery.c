@@ -1,3 +1,7 @@
+/**
+ * @file mock_delivery.c
+ * @brief Test simulated delivery initialization.
+ */
 #include "mock_delivery.h"
 
 #include <errno.h>

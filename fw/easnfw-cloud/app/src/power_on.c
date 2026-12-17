@@ -1,3 +1,7 @@
+/**
+ * @file power_on.c
+ * @brief Queue and report EASNFW-CLOUD power-on state.
+ */
 #include "power_on.h"
 
 #include "initialization/initialization.h"

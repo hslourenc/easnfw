@@ -1,3 +1,7 @@
+/**
+ * @file fw_upgrade.h
+ * @brief Shared firmware-upgrade interface.
+ */
 #ifndef EASNFW_FW_UPGRADE_H
 #define EASNFW_FW_UPGRADE_H
 

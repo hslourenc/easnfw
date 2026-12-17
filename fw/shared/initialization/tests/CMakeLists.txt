@@ -42,6 +42,7 @@ target_sources(app PRIVATE
 	src/reset_store.c
 	src/cloud_connectivity.c
 	src/mock_delivery.c
+	src/mock_delivery_injection.c
 	src/mock_update.c
 	src/update_transfer.c
 	src/mass_storage.c

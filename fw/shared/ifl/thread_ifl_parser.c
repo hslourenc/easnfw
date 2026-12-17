@@ -1,3 +1,7 @@
+/**
+ * @file thread_ifl_parser.c
+ * @brief Run deferred inter-firmware link frame parsing.
+ */
 #include "ifl_parser.h"
 
 #include "error_handling/error_handling.h"
@@ -24,6 +28,7 @@ K_MSGQ_DEFINE(ifl_command_reply_queue, sizeof(struct ifl_rx_msgq_data),
 static struct ifl_parser parser;
 static struct ifl_rx_msgq_data received;
 
+/** @brief Deliver frame. */
 static int deliver_frame(const struct ifl_frame *frame, uint64_t order, void *context)
 {
 	struct k_msgq *queue;
@@ -46,6 +51,7 @@ static int deliver_frame(const struct ifl_frame *frame, uint64_t order, void *co
 	return k_msgq_put(queue, &received, K_NO_WAIT);
 }
 
+/** @brief Report error. */
 static void report_error(enum ifl_parser_error error, void *context)
 {
 	static const enum easnfw_error errors[] = {

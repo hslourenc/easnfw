@@ -1,3 +1,7 @@
+/**
+ * @file command_rx.c
+ * @brief Test inter-firmware command receive initialization.
+ */
 #include "error_handling/error_handling.h"
 #include "error_handling/diagnostic_message.h"
 #include "error_handling/diagnostic_store.h"
@@ -28,6 +32,7 @@ static uint8_t decoded[IFL_MAX_DECODED_FRAME_SIZE];
 static bool override_connectivity;
 static bool mock_online;
 
+/** @brief Configure override cloud connectivity for the test. */
 void test_override_cloud_connectivity(bool enabled, bool online)
 {
 	override_connectivity = enabled;
@@ -36,6 +41,7 @@ void test_override_cloud_connectivity(bool enabled, bool online)
 
 int __real_cloud_connectivity_get(struct cloud_connectivity_status *status);
 
+/** @brief Provide the test wrapper for cloud connectivity get. */
 int __wrap_cloud_connectivity_get(struct cloud_connectivity_status *status)
 {
 	if (!override_connectivity) {
@@ -47,6 +53,7 @@ int __wrap_cloud_connectivity_get(struct cloud_connectivity_status *status)
 	return 0;
 }
 
+/** @brief Check ack behavior. */
 static void check_ack(enum ifl_status status)
 {
 	struct ifl_frame frame;

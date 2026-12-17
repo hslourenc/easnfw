@@ -1,3 +1,7 @@
+/**
+ * @file power_on_payload.h
+ * @brief Power-on status payload encoding interface.
+ */
 #ifndef EASNFW_POWER_ON_PAYLOAD_H
 #define EASNFW_POWER_ON_PAYLOAD_H
 

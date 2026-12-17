@@ -1,3 +1,7 @@
+/**
+ * @file update_quiesce_protocol.h
+ * @brief Inter-firmware protocol for update quiescence.
+ */
 #ifndef EASNFW_IFL_UPDATE_QUIESCE_PROTOCOL_H
 #define EASNFW_IFL_UPDATE_QUIESCE_PROTOCOL_H
 

@@ -1,3 +1,7 @@
+/**
+ * @file power_on.c
+ * @brief Queue and report EASNFW-SENSOR power-on state.
+ */
 #include "sensor_power_on.h"
 
 #include "initialization/power_on_payload.h"

@@ -1,3 +1,7 @@
+/**
+ * @file nvs_store.c
+ * @brief Test non-volatile storage initialization.
+ */
 #include "nvs/nvs_store.h"
 #include "error_handling/diagnostic_store.h"
 

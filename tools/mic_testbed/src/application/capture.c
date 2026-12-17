@@ -1,3 +1,7 @@
+/**
+ * @file capture.c
+ * @brief Run microphone testbed audio capture.
+ */
 #include <errno.h>
 
 #include <zephyr/kernel.h>
@@ -15,6 +19,7 @@ LOG_MODULE_REGISTER(mic_testbed_capture, LOG_LEVEL_INF);
 
 static int16_t pcm_block[MIC_TESTBED_SAMPLES_PER_BLOCK];
 
+/** @brief Handle discard warmup blocks. */
 static int discard_warmup_blocks(void)
 {
 	for (uint32_t i = 0U; i < CONFIG_MIC_TESTBED_WARMUP_BLOCKS; ++i) {

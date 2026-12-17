@@ -1,3 +1,7 @@
+/**
+ * @file reset_store.c
+ * @brief Test persistent reset-history initialization.
+ */
 #include "error_handling/reset_store.h"
 #include "nvs/nvs_store.h"
 
@@ -5,6 +9,7 @@
 #include <zephyr/drivers/flash/flash_simulator.h>
 #include <zephyr/ztest.h>
 
+/** @brief Force flash write to fail in the test. */
 static int fail_flash_write(const struct device *dev, off_t offset, uint8_t data)
 {
 	ARG_UNUSED(dev);

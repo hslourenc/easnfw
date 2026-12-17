@@ -1,3 +1,7 @@
+/**
+ * @file ifl_tx_internal.h
+ * @brief Internal inter-firmware link transmission state.
+ */
 #ifndef EASNFW_IFL_TX_INTERNAL_H
 #define EASNFW_IFL_TX_INTERNAL_H
 

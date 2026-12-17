@@ -13,11 +13,13 @@ LOG_MODULE_REGISTER(easnfw_ifl_stress, LOG_LEVEL_INF);
 
 /** Sender duration excludes its initial delay, which allows the control reply to finish. */
 #define STRESS_SEND_MS 15000U
+/** Delay before starting the sender so a control response can complete. */
 #define STRESS_SEND_DELAY_MS 500U
 /** Receiver interference is deliberately bounded, even if the host disconnects. */
 #define STRESS_LOAD_LIMIT_MS 25000U
 #define STRESS_LOAD_BUSY_US 5000U
 #define STRESS_LOAD_SLEEP_MS 15U
+/** Payload sizes used by the large and small stress frames. */
 #define STRESS_LARGE_PAYLOAD 1024U
 #define STRESS_SMALL_PAYLOAD 64U
 

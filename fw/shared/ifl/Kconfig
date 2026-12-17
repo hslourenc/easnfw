@@ -1,5 +1,9 @@
 menu "Inter-firmware link"
 
+config EASNFW_NATURAL_TELEMETRY
+	bool
+	default y if EASNFW_IMG_TYPE_NATURAL
+
 config IFL_UART_BAUDRATE
 	int "IFL UART baud rate"
 	default 1000000

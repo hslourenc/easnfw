@@ -1,3 +1,7 @@
+/**
+ * @file i2s_mic.c
+ * @brief Control microphone capture through the I2S device.
+ */
 #include <errno.h>
 
 #include <zephyr/device.h>
@@ -10,6 +14,7 @@
 
 LOG_MODULE_REGISTER(mic_testbed_i2s, LOG_LEVEL_INF);
 
+/** Device-tree node and receive queue settings for the I2S microphone. */
 #define I2S_NODE DT_NODELABEL(i2s0)
 #define I2S_RX_BLOCK_COUNT 8U
 #define I2S_READ_TIMEOUT_MS 1000U

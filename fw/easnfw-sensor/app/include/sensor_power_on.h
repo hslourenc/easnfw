@@ -1,3 +1,7 @@
+/**
+ * @file sensor_power_on.h
+ * @brief EASNFW-SENSOR power-on state interface.
+ */
 #ifndef EASNFW_SENSOR_POWER_ON_H
 #define EASNFW_SENSOR_POWER_ON_H
 

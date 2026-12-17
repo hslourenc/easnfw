@@ -1,3 +1,7 @@
+/**
+ * @file error_policy.h
+ * @brief Shared fatal-error policy interface.
+ */
 #ifndef EASNFW_ERROR_POLICY_H
 #define EASNFW_ERROR_POLICY_H
 

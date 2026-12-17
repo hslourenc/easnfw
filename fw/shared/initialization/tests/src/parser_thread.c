@@ -1,3 +1,7 @@
+/**
+ * @file parser_thread.c
+ * @brief Test inter-firmware frame parser thread startup.
+ */
 #include "error_handling/error_handling.h"
 #include "ifl/ifl.h"
 #include "objects/msgqueues.h"
@@ -15,6 +19,7 @@ enum easnfw_error last_error;
 unsigned int nvs_failure_reports;
 static struct ifl_rx_msgq_data received;
 
+/** @brief Provide the error handling report test fixture. */
 int error_handling_report(enum easnfw_error error)
 {
 	last_error = error;

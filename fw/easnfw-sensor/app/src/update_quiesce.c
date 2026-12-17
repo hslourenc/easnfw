@@ -1,3 +1,7 @@
+/**
+ * @file update_quiesce.c
+ * @brief Quiesce EASNFW-SENSOR operations for firmware updates.
+ */
 #include "update_quiesce.h"
 
 #include "acquisition.h"

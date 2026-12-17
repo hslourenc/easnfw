@@ -1,3 +1,7 @@
+/**
+ * @file reset_store.h
+ * @brief Persistent reset-history interface.
+ */
 #ifndef EASNFW_RESET_STORE_H
 #define EASNFW_RESET_STORE_H
 

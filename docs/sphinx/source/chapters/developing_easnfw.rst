@@ -88,14 +88,17 @@ Select an EASNFW-SENSOR image explicitly by setting ``EXTRA_CONF_FILE``:
 
    west build --sysbuild --pristine -b nrf5340_audio_dk/nrf5340/cpuapp fw/easnfw-sensor/app -d fw/easnfw-sensor/app/build -- -DEXTRA_CONF_FILE=verif.conf
 
-The EASNFW-SENSOR default without an extra fragment is the development image.
-Its available fragments are ``prod.conf``, ``dbg.conf`` and ``verif.conf``.
-EASNFW-CLOUD has no parallel production/debug fragment set: its default is
-non-verification, and its verification image uses ``verif.conf``:
+Both applications default to development images and support ``prod.conf``,
+``dbg.conf``, ``verif.conf`` and ``natural.conf``. For example, build the
+EASNFW-CLOUD natural verification image with:
 
 .. code-block:: console
 
-   west build --sysbuild --pristine -b nrf9151dk/nrf9151/ns fw/easnfw-cloud/app -d fw/easnfw-cloud/app/build -- -DEXTRA_CONF_FILE=verif.conf
+   west build --sysbuild --pristine -b nrf9151dk/nrf9151/ns fw/easnfw-cloud/app -d fw/easnfw-cloud/app/build -- -DEXTRA_CONF_FILE=natural.conf
+
+Natural verification simulates delivery and can delete records without a
+cloud copy. Use only disposable data and follow
+:ref:`natural_verification_images`.
 
 Build examples identify the current app paths and board targets; verify the
 selected NCS environment and resulting build configuration before relying on

@@ -1,15 +1,24 @@
+/**
+ * @file ifl.c
+ * @brief Encode, decode and manage the inter-firmware link.
+ */
 #include "ifl.h"
 
 #include <errno.h>
 #include <stdbool.h>
 #include <string.h>
 
+/** Start-of-frame byte used in the decoded IFL frame. */
 #define IFL_SOF 0xa5U
+/** Size of the fixed decoded IFL frame header. */
 #define IFL_HEADER_SIZE 22U
+/** CRC size appended to each decoded IFL frame. */
 #define IFL_CRC_SIZE 2U
+/** Initial value and polynomial for the CRC-16/CCITT calculation. */
 #define IFL_CRC_INIT 0xffffU
 #define IFL_CRC_POLY 0x1021U
 
+/** Writer state used to construct a COBS-encoded frame. */
 struct cobs_writer {
 	uint8_t *output;
 	size_t capacity;
@@ -18,6 +27,7 @@ struct cobs_writer {
 	uint8_t code;
 };
 
+/** @brief Validate UTF-8 encoded firmware-version text. */
 static bool valid_version(const uint8_t *version, size_t len)
 {
 	size_t i = 0;
@@ -183,6 +193,7 @@ int ifl_cloud_status_decode(const uint8_t *payload, size_t length,
 	return 0;
 }
 
+/** @brief Update the CRC-16 checksum. */
 static uint16_t crc_update(uint16_t crc, uint8_t byte)
 {
 	crc ^= (uint16_t)byte << 8;
@@ -193,6 +204,7 @@ static uint16_t crc_update(uint16_t crc, uint8_t byte)
 	return crc;
 }
 
+/** @brief Write a byte using COBS encoding. */
 static int cobs_write(struct cobs_writer *writer, uint8_t byte)
 {
 	if (byte == 0) {
@@ -502,6 +514,7 @@ failed:
 	return err;
 }
 
+/** @brief Validate command transmission parameters. */
 static bool valid_tx_params(const struct ifl_tx_params *params)
 {
 	if (params == NULL) {
@@ -526,6 +539,7 @@ static bool valid_tx_params(const struct ifl_tx_params *params)
 	       (params->payload_len == 0 || params->payload != NULL);
 }
 
+/** @brief Create a transmission record from a request. */
 static struct ifl_tx_record *create_record(const struct ifl_tx_params *params,
 					   bool synchronous, k_timeout_t timeout)
 {
@@ -569,6 +583,7 @@ void ifl_tx_record_signal(struct ifl_tx_record *record, struct k_sem *sem)
 	k_spin_unlock(&record->lock, key);
 }
 
+/** @brief Mark an expired transmission record. */
 static void mark_timed_out(struct ifl_tx_record *record)
 {
 	k_spinlock_key_t key = k_spin_lock(&record->lock);

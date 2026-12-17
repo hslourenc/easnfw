@@ -1,3 +1,7 @@
+/**
+ * @file mock_payload.h
+ * @brief Simulated backend payload submission interface.
+ */
 #ifndef EASNFW_CLOUD_MOCK_PAYLOAD_H
 #define EASNFW_CLOUD_MOCK_PAYLOAD_H
 

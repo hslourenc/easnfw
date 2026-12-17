@@ -1,3 +1,7 @@
+/**
+ * @file reset_history.c
+ * @brief Test reset-history initialization.
+ */
 #include "error_handling/reset_history.h"
 
 #include <errno.h>

@@ -1,3 +1,7 @@
+/**
+ * @file main.c
+ * @brief Run shared initialization tests.
+ */
 #include "initialization/initialization.h"
 #include "nvs/nvs_store.h"
 
@@ -16,22 +20,26 @@ atomic_t test_confirmation_result;
 atomic_t test_watchdog_result;
 K_SEM_DEFINE(test_confirmation_attempted, 0, 1);
 
+/** @brief Provide the trial watchdog check test fixture. */
 int trial_watchdog_check(void)
 {
 	return (int)atomic_get(&test_watchdog_result);
 }
 
+/** @brief Set the hwinfo result condition for the test. */
 void test_set_hwinfo_result(int result)
 {
 	hwinfo_result = result;
 }
 
+/** @brief Provide the z impl hwinfo get reset cause test fixture. */
 int z_impl_hwinfo_get_reset_cause(uint32_t *cause)
 {
 	*cause = hwinfo_cause;
 	return hwinfo_result;
 }
 
+/** @brief Provide the error handling init test fixture. */
 int error_handling_init(void)
 {
 	uint32_t value;
@@ -41,11 +49,13 @@ int error_handling_init(void)
 	return 0;
 }
 
+/** @brief Provide the error handling is ready test fixture. */
 bool error_handling_is_ready(void)
 {
 	return true;
 }
 
+/** @brief Provide the fw upgrade confirm test fixture. */
 int fw_upgrade_confirm(void)
 {
 	atomic_inc(&test_confirmation_calls);
@@ -53,6 +63,7 @@ int fw_upgrade_confirm(void)
 	return (int)atomic_get(&test_confirmation_result);
 }
 
+/** @brief Provide the reset test test fixture. */
 static void reset_test(void *fixture)
 {
 	ARG_UNUSED(fixture);

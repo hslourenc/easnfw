@@ -1,3 +1,7 @@
+/**
+ * @file mass_storage.c
+ * @brief Test mass-storage initialization.
+ */
 #include "mass_storage.h"
 
 #include <errno.h>
@@ -8,6 +12,7 @@
 static int mount_result;
 static unsigned int mount_calls;
 
+/** @brief Provide the test wrapper for fs mount. */
 int __wrap_fs_mount(struct fs_mount_t *mount)
 {
 	zassert_equal(mount->type, FS_FATFS);

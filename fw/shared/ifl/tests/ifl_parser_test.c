@@ -1,3 +1,7 @@
+/**
+ * @file ifl_parser_test.c
+ * @brief Test inter-firmware link parser behavior.
+ */
 #include "../ifl_parser.h"
 
 #include <assert.h>
@@ -6,6 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 
+/** Parser callback observations collected by the test cases. */
 struct observations {
 	unsigned int frames;
 	unsigned int errors[IFL_PARSER_ORDER_EXHAUSTED + 1];
@@ -14,6 +19,7 @@ struct observations {
 	bool reject_frame;
 };
 
+/** @brief Provide the frame received test fixture. */
 static int frame_received(const struct ifl_frame *frame, uint64_t order, void *context)
 {
 	struct observations *observed = context;
@@ -24,6 +30,7 @@ static int frame_received(const struct ifl_frame *frame, uint64_t order, void *c
 	return observed->reject_frame ? -ENOSPC : 0;
 }
 
+/** @brief Provide the error received test fixture. */
 static void error_received(enum ifl_parser_error error, void *context)
 {
 	struct observations *observed = context;
@@ -31,6 +38,7 @@ static void error_received(enum ifl_parser_error error, void *context)
 	observed->errors[error]++;
 }
 
+/** @brief Provide the make frame test fixture. */
 static size_t make_frame(uint8_t *wire, size_t capacity)
 {
 	const uint8_t payload[] = {1, 0, 2};
@@ -44,6 +52,7 @@ static size_t make_frame(uint8_t *wire, size_t capacity)
 	return len;
 }
 
+/** @brief Provide the feed test fixture. */
 static void feed(struct ifl_parser *parser, struct observations *observed,
 		 const uint8_t *data, size_t len, int64_t time_ms, uint64_t loss_count)
 {
@@ -57,6 +66,7 @@ static void feed(struct ifl_parser *parser, struct observations *observed,
 	assert(ifl_parser_feed(parser, &chunk, 50, &callbacks) == 0);
 }
 
+/** @brief Check chunking and loss behavior. */
 static void check_chunking_and_loss(void)
 {
 	struct ifl_parser parser;
@@ -85,6 +95,7 @@ static void check_chunking_and_loss(void)
 	assert(observed.frames == 3 && observed.last_order == 3);
 }
 
+/** @brief Check invalid and overflow behavior. */
 static void check_invalid_and_overflow(void)
 {
 	struct ifl_parser parser;
@@ -112,6 +123,7 @@ static void check_invalid_and_overflow(void)
 	assert(observed.frames == 1);
 }
 
+/** @brief Check coalesced frames and timeout boundary behavior. */
 static void check_coalesced_frames_and_timeout_boundary(void)
 {
 	struct ifl_parser parser;
@@ -131,6 +143,7 @@ static void check_coalesced_frames_and_timeout_boundary(void)
 	assert(observed.frames == 3 && observed.last_order == 3);
 }
 
+/** @brief Check order exhaustion behavior. */
 static void check_order_exhaustion(void)
 {
 	struct ifl_parser parser;
@@ -146,6 +159,7 @@ static void check_order_exhaustion(void)
 	assert(observed.errors[IFL_PARSER_ORDER_EXHAUSTED] == 1);
 }
 
+/** @brief Run the test suite. */
 int main(void)
 {
 	check_chunking_and_loss();
