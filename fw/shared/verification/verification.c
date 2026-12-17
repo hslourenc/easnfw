@@ -9,6 +9,7 @@
 #include "ifl/ifl_uart.h"
 #include "ifl/update_quiesce_protocol.h"
 #include "initialization/initialization.h"
+#include "ifl_stress.h"
 #include "nvs/nvs_store.h"
 #include "upload.h"
 
@@ -205,6 +206,27 @@ enum ifl_status verification_handle_request(const uint8_t *request, size_t reque
 
 	if (request == NULL || request_len == 0) {
 		return IFL_STAT__BAD_LEN;
+	}
+	if (request[0] == VERIFICATION_IFL_STRESS) {
+		int result;
+
+		if (request_len != 2U) {
+			return IFL_STAT__BAD_LEN;
+		}
+		if (request[1] > IFL_STRESS_END) {
+			return IFL_STAT__BAD_PARAM;
+		}
+		if (response == NULL || response_len == NULL ||
+		    capacity < IFL_STRESS_STATUS_SIZE) {
+			return IFL_STAT__INTERNAL_ERR;
+		}
+		result = ifl_stress_control(request[1], response, capacity);
+		if (result != 0) {
+			return result == -EBUSY ? IFL_STAT__BUSY : IFL_STAT__INTERNAL_ERR;
+		}
+		response[0] = VERIFICATION_IFL_STRESS;
+		*response_len = IFL_STRESS_STATUS_SIZE;
+		return IFL_STAT__OK;
 	}
 #ifdef CONFIG_EASNFW_CLOUD
 	if (request[0] == VERIFICATION_MOCK_UPDATE) {
@@ -983,6 +1005,8 @@ bool verification_response_valid(uint8_t operation, const uint8_t *response, siz
 		return false;
 	}
 	switch (operation) {
+	case VERIFICATION_IFL_STRESS:
+		return len == IFL_STRESS_STATUS_SIZE && (response[1] & ~7U) == 0U;
 	case VERIFICATION_UPDATE_ATTEMPT_STATUS:
 		return len == VERIFICATION_UPDATE_ATTEMPT_SIZE &&
 		       response[1] <= VERIFICATION_UPDATE_ATTEMPT_STATE_MAX &&

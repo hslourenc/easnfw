@@ -52,6 +52,23 @@ struct ifl_uart_drop_status {
 	uint64_t loss_count;
 };
 
+/** Receive queue observations since the most recent measurement start. */
+struct ifl_uart_queue_stats {
+	uint32_t peak;
+	uint64_t loss_count;
+};
+
+/** @brief Begin a receive queue measurement and capture the loss baseline. */
+void ifl_uart_verify_queue_start(void);
+
+/**
+ * @brief Snapshot the receive queue measurement.
+ *
+ * @param stats Destination for the synchronized snapshot.
+ * @param stop Whether to stop measuring queue occupancy.
+ */
+void ifl_uart_verify_queue_get(struct ifl_uart_queue_stats *stats, bool stop);
+
 /** UART event paths available to verification images. */
 enum ifl_uart_verification_event {
 	IFL_UART_VERIFY_RX_STOPPED,

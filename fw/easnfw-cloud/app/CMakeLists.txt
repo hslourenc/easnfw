@@ -41,6 +41,7 @@ target_sources_ifdef(CONFIG_EASNFW_IMG_TYPE_VERIF app PRIVATE
 	src/mock_delivery_service.c
 	src/mock_payload.c
 	../../shared/verification/verification.c
+	../../shared/verification/ifl_stress.c
 )
 
 target_sources_ifndef(CONFIG_EASNFW_IMG_TYPE_VERIF app PRIVATE

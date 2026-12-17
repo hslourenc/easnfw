@@ -41,7 +41,32 @@ static bool verify_restart_pending;
 static bool verify_restart_succeeded;
 static bool verify_drop_armed;
 static bool verify_drop_occurred;
+static bool verify_queue_active;
+static uint32_t verify_queue_peak;
+static uint64_t verify_queue_loss_start;
 K_SEM_DEFINE(ifl_uart_verify_restart_sem, 0, 1);
+
+void ifl_uart_verify_queue_start(void)
+{
+	k_spinlock_key_t key = k_spin_lock(&state_lock);
+
+	verify_queue_peak = k_msgq_num_used_get(&ifl_rx_chunk_queue);
+	verify_queue_loss_start = rx_loss_count;
+	verify_queue_active = true;
+	k_spin_unlock(&state_lock, key);
+}
+
+void ifl_uart_verify_queue_get(struct ifl_uart_queue_stats *stats, bool stop)
+{
+	k_spinlock_key_t key = k_spin_lock(&state_lock);
+
+	stats->peak = verify_queue_peak;
+	stats->loss_count = rx_loss_count - verify_queue_loss_start;
+	if (stop) {
+		verify_queue_active = false;
+	}
+	k_spin_unlock(&state_lock, key);
+}
 
 void ifl_uart_buffer_stats_get(struct ifl_uart_buffer_stats *stats)
 {
@@ -131,6 +156,7 @@ static void uart_event(const struct device *dev, struct uart_event *event, void 
 		chunk.loss_count = rx_loss_count;
 		memcpy(chunk.data, event->data.rx.buf + event->data.rx.offset, chunk.len);
 #ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
+		chunk.verification_cycles = k_cycle_get_32();
 		if (verify_drop_armed) {
 			verify_drop_armed = false;
 			verify_drop_occurred = true;
@@ -141,6 +167,12 @@ static void uart_event(const struct device *dev, struct uart_event *event, void 
 			stop_rx = increment_loss();
 			report_error(ERR_IFL_RX_CHUNK_QUEUE_FULL);
 		}
+#ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
+		else if (verify_queue_active) {
+			verify_queue_peak = MAX(verify_queue_peak,
+						k_msgq_num_used_get(&ifl_rx_chunk_queue));
+		}
+#endif
 		break;
 	case UART_RX_BUF_REQUEST:
 		if (!rx_cleanup) {
@@ -246,6 +278,9 @@ int ifl_uart_init(const struct device *dev)
 	last_released_buffer = NULL;
 	verify_drop_armed = false;
 	verify_drop_occurred = false;
+	verify_queue_active = false;
+	verify_queue_peak = 0;
+	verify_queue_loss_start = 0;
 #endif
 	tx_available = false;
 	checking_tx_stop = true;

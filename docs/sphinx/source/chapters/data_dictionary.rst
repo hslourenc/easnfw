@@ -43,7 +43,7 @@ used by requirements whose behavior differs between the components.
    * - ``CONFIG_IFL_RX_CHUNK_QUEUE_SIZE``
      - Both
      - Provisional maximum number of queued UART receive chunks; see
-       :doc:`open_items`
+       :ref:`limitation_ifl_rx_queue`
      - ``32``
    * - ``CONFIG_IFL_RX_FRAME_QUEUE_SIZE``
      - Both

@@ -1909,6 +1909,8 @@ Implementation
   acknowledgments and responses.
 * ``fw/shared/verification/verification.c`` - implements verification operations
   in verification images.
+* ``fw/shared/verification/ifl_stress.c`` - implements the verification-only
+  IFL burst and receive-load operation.
 * ``fw/shared/ifl/ifl_uart.c`` - owns asynchronous UART buffers, events and
   transmission.
 

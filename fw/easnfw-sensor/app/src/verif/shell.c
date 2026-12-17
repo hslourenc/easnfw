@@ -15,6 +15,7 @@
 #include "record_store.h"
 #include "sensors.h"
 #include "verification/upload.h"
+#include "verification/ifl_stress.h"
 #include "verification/verification.h"
 
 #include <errno.h>
@@ -1589,6 +1590,60 @@ static int ifl_chunk_fault(const struct shell *shell, size_t argc, char **argv)
 	return respond(shell, "ifl_chunk_fault", 0, data);
 }
 
+/** @brief Control a bounded IFL burst or receiver-load measurement. */
+static int ifl_stress(const struct shell *shell, size_t argc, char **argv)
+{
+	static const char *const names[] = {
+		"begin", "begin-load", "send", "send-small", "status", "end",
+	};
+	uint8_t request[] = { VERIFICATION_IFL_STRESS, 0 };
+	uint8_t response[IFL_STRESS_STATUS_SIZE];
+	const uint8_t *result = response;
+	size_t length;
+	char data[300];
+	int err;
+
+	if (argc != 3 || (strcmp(argv[1], "sensor") != 0 &&
+			  strcmp(argv[1], "cloud") != 0)) {
+		return respond(shell, "ifl_stress", -EINVAL, NULL);
+	}
+	for (request[1] = 0; request[1] < ARRAY_SIZE(names); ++request[1]) {
+		if (strcmp(argv[2], names[request[1]]) == 0) {
+			break;
+		}
+	}
+	if (request[1] == ARRAY_SIZE(names)) {
+		return respond(shell, "ifl_stress", -EINVAL, NULL);
+	}
+	if (strcmp(argv[1], "sensor") == 0) {
+		err = verification_handle_request(request, sizeof(request), response,
+						  sizeof(response), &length) == IFL_STAT__OK ?
+		      0 : -EIO;
+		if (err == 0 && !verification_response_valid(request[0], response, length)) {
+			err = -EBADMSG;
+		}
+	} else {
+		err = cloud_verification_request(request, sizeof(request));
+		result = shell_tx_result.response;
+	}
+	if (err != 0) {
+		return respond(shell, "ifl_stress", err, NULL);
+	}
+	snprintk(data, sizeof(data),
+		 "flags:%u,sent:%u,send_ms:%u,send_err:%d,received:%u,"
+		 "sequence_err:%u,payload_err:%u,parser_err:%u,delay_us:%u,peak:%u,"
+		 "loss:%llu,load_runs:%u,load_us:%llu",
+		 result[1], sys_get_le32(result + 2U), sys_get_le32(result + 6U),
+		 (int32_t)sys_get_le32(result + 10U), sys_get_le32(result + 14U),
+		 sys_get_le32(result + 18U), sys_get_le32(result + 22U),
+		 sys_get_le32(result + 26U), sys_get_le32(result + 30U),
+		 sys_get_le32(result + 34U),
+		 (unsigned long long)sys_get_le64(result + 38U),
+		 sys_get_le32(result + 46U),
+		 (unsigned long long)sys_get_le64(result + 50U));
+	return respond(shell, "ifl_stress", 0, data);
+}
+
 /** @brief Query the experimental EASNFW-CLOUD update worker. */
 static int cloud_update_status(const struct shell *shell, size_t argc, char **argv)
 {
@@ -1970,6 +2025,7 @@ SHELL_CMD_REGISTER(ifl_uart_buffers, NULL, "Print IFL receive buffer counters", 
 SHELL_CMD_REGISTER(ifl_uart_event, NULL, "Exercise IFL UART event", ifl_uart_event);
 SHELL_CMD_REGISTER(ifl_fault, NULL, "Exercise an IFL reply loss", ifl_fault);
 SHELL_CMD_REGISTER(ifl_chunk_fault, NULL, "Inject an IFL receive chunk loss", ifl_chunk_fault);
+SHELL_CMD_REGISTER(ifl_stress, NULL, "Run a bounded IFL receive stress test", ifl_stress);
 SHELL_CMD_REGISTER(cloud_mock_update, NULL, "Control simulated update source", cloud_mock_update);
 SHELL_CMD_REGISTER(cloud_update_status, NULL, "Report simulated update worker", cloud_update_status);
 SHELL_CMD_REGISTER(cloud_update_attempt, NULL, "Report persisted update attempt", cloud_update_attempt);

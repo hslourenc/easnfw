@@ -629,6 +629,19 @@ same queued or completed fragment do not repeat its flash operation. Stale boot
 or session identifiers are rejected. A reset invalidates the upload session,
 so an interrupted upload must be restarted from offset zero.
 
+Operation ``40`` controls the IFL stress test on either verification image.
+Its request contains the operation byte followed by an action byte: begin
+(``0``), begin with load (``1``), send large frames (``2``), send small frames
+(``3``), status (``4``), or end (``5``). The response contains the operation
+byte, one-byte flags, and nine four-byte little-endian values: frames sent,
+sender duration in milliseconds, signed sender error, frames received,
+sequence errors, payload errors, parser errors, maximum dequeue delay in
+microseconds and peak queue occupancy. These are followed by the eight-byte
+receive-loss delta, four-byte load iteration count and eight-byte elapsed
+busy-wait time in microseconds. The :ref:`ifl_stress_shell` command explains
+the measurement procedure. If a control response is lost, inspect status
+before retrying: the action may already have started.
+
 .. _experimental_automatic_update:
 
 Automatic-Update Receiver
@@ -953,6 +966,46 @@ the injection remains armed, whether it occurred, and the loss counter.
 actually filling the queue. An armed injection remains active until a chunk is
 received or the firmware resets. A dropped chunk may make the next command fail
 or require retries; later frames exercise parser resynchronization.
+
+.. _ifl_stress_shell:
+
+``ifl_stress``
+--------------
+
+``ifl_stress FW ACTION`` controls a bounded receive-queue measurement on
+``FW``, either ``sensor`` or ``cloud``. Both firmwares must be verification
+images. This test reserves an IFL command for unacknowledged test frames and
+intercepts those frames before normal command routing; do not run it during a
+test that depends on uninterrupted normal IFL traffic.
+
+* ``begin`` starts a receiver measurement. ``begin-load`` also runs a
+  preemptive priority-2 worker, above the priority-3 IFL parser, which busy-waits
+  for 5 ms and sleeps for 15 ms per iteration. The worker stops after 25 seconds
+  or on ``end``; interrupts remain enabled.
+* ``send`` starts a 15-second stream of 1,024-byte payloads; ``send-small``
+  uses 64-byte payloads. The sender waits 500 ms before starting. Frames carry
+  a sequence number and deterministic data, and use the normal IFL encoding
+  and CRC. They receive no acknowledgements.
+* ``status`` reports the state and measurements; ``end`` stops a receiver
+  measurement. Before ending, wait until the sender's ``flags`` has bit 1
+  clear, then allow time for queued data to drain. Bit 0 indicates an active
+  receiver measurement and bit 2 an active load worker.
+
+For example, to test EASNFW-SENSOR to EASNFW-CLOUD with the load worker, run
+``ifl_stress cloud begin-load``, then ``ifl_stress sensor send``. After the
+sender finishes and the queue drains, record ``ifl_stress sensor status`` and
+``ifl_stress cloud end``. Reverse the firmware names to test the other
+direction. Compare ``sent`` with ``received`` and check ``send_err``,
+``sequence_err``, ``payload_err``, ``parser_err`` and ``loss`` are zero.
+``send_ms`` is the sender's measured duration; ``load_runs`` and ``load_us``
+record the interference iterations and their elapsed busy-wait time.
+``peak`` is the maximum queued event count, not a byte count. ``delay_us`` is
+the largest observed delay between the UART callback's cycle sample and parser
+dequeue; it excludes earlier driver or interrupt latency. Direct delivery to a
+waiting parser does not increase ``peak``. Delay resolution depends on the
+cycle clock, and a single delay must be shorter than its 32-bit wrap period.
+These measurements are specific to the workload and do not establish
+worst-case bounds.
 
 ``record_storage_test``
 -----------------------

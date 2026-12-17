@@ -127,6 +127,72 @@ UTC value may remain available after connectivity is lost. The Nordic
 date-time library's NTP fallback is not authenticated. See
 :ref:`easnfw_cloud_req_002` and :ref:`easnfw_sensor_req_008`.
 
+.. _limitation_ifl_rx_queue:
+
+IFL Receive Queue
+-----------------
+
+The default IFL UART RX Chunk Queue holds 32 receive events. Its depth has
+not been justified against worst-case parser scheduling delay or sustained
+traffic, and a full queue causes a chunk to be dropped. Chunks can have
+different lengths, so the queue depth does not imply a fixed amount of
+buffered data. Although the UART uses RTS/CTS, the firmware does not control
+flow based on this software queue's occupancy. If the parser remains slower
+than reception, any finite queue can fill. See :ref:`easnfw_common_req_006`
+and :ref:`easnfw_common_req_015`.
+
+A burst test used nRF5340 Audio DK and nRF9151 DK verification images
+(``0.1.0-official``), with IFL at 1 Mbaud and 256-byte RX buffers. In each
+direction it sent sequence-numbered, CRC-checked frames for 15 seconds, with
+64-byte and 1,024-byte payloads, both without and with the bounded
+high-priority receiver load described under ``ifl_stress`` in
+:doc:`verification`. The priority-2 load worker busy-waited for 5 ms, then
+slept for 15 ms per iteration; across the loaded runs it performed 813--1,216
+iterations, spending a measured 4.65--6.63 seconds in busy waits, including
+interruptions. The following table reports sent frames, peak queued events
+and maximum UART-callback-to-parser-dequeue delay, respectively:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 23 14 31 32
+
+   * - Direction
+     - Payload
+     - Without added load
+     - With added load
+   * - EASNFW-SENSOR to EASNFW-CLOUD
+     - 1,024 bytes
+     - 1,186 frames; 0 events; 122 us
+     - 1,186 frames; 3 events; 6,195 us
+   * - EASNFW-SENSOR to EASNFW-CLOUD
+     - 64 bytes
+     - 13,096 frames; 0 events; 122 us
+     - 13,101 frames; 2 events; 6,103 us
+   * - EASNFW-CLOUD to EASNFW-SENSOR
+     - 1,024 bytes
+     - 1,166 frames; 0 events; 91 us
+     - 1,166 frames; 2 events; 5,950 us
+   * - EASNFW-CLOUD to EASNFW-SENSOR
+     - 64 bytes
+     - 12,812 frames; 0 events; 91 us
+     - 12,816 frames; 2 events; 5,798 us
+
+The large-frame runs delivered approximately 79.6--81.0 kB/s of payload,
+excluding framing. Every sent frame was received in order with the expected
+data, parser error and receive-loss counts remained zero, and neither
+firmware reset. During the loaded EASNFW-CLOUD-to-EASNFW-SENSOR large-frame
+run, EASNFW-SENSOR also acquired and stored a 60-second, 48 kHz audio
+record. During the loaded large-frame run in the opposite direction,
+EASNFW-CLOUD handled 15 connectivity-status requests, but its LTE status was
+disconnected; active cellular traffic was not exercised.
+
+The largest observed queue occupancy was 3 of 32 events, so the default was
+retained for these workloads. The test frames bypass normal command handling
+after parsing, and the verification instrumentation itself changes timing.
+The measurements are not worst-case bounds and do not demonstrate safety
+under different interrupt loads, active cellular traffic, longer bursts, or
+sustained arrival rates exceeding parser service.
+
 .. _limitation_time_source:
 
 Timestamp Synchronization Source

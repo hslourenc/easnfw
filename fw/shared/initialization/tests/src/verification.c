@@ -4,6 +4,7 @@
 #include "error_handling/reset_store.h"
 #include "nvs/nvs_store.h"
 #include "verification/verification.h"
+#include "verification/ifl_stress.h"
 #include "update_attempt.h"
 #include "update_service.h"
 
@@ -19,6 +20,73 @@ static int fatal_query_error;
 static int update_cancel_error;
 static struct cloud_update_service_status update_status;
 K_SEM_DEFINE(reset_fatal_reported, 0, 1);
+
+ZTEST(verification, test_ifl_stress_validates_sequence_and_payload)
+{
+	uint8_t request[] = { VERIFICATION_IFL_STRESS, IFL_STRESS_BEGIN };
+	uint8_t response[IFL_STRESS_STATUS_SIZE];
+	uint8_t payload[64] = {0};
+	struct ifl_frame frame = {
+		.type = IFL_FRAME_COMMAND,
+		.command = IFL_STRESS_COMMAND,
+		.payload = payload,
+		.payload_len = sizeof(payload),
+	};
+	size_t len;
+
+	zassert_equal(ifl_stress_control((enum ifl_stress_action)-1, response,
+					 sizeof(response)), -EINVAL);
+	zassert_equal(verification_handle_request(request, 1, response, sizeof(response), &len),
+		      IFL_STAT__BAD_LEN);
+	request[1] = IFL_STRESS_END + 1U;
+	zassert_equal(verification_handle_request(request, sizeof(request), response,
+						  sizeof(response), &len), IFL_STAT__BAD_PARAM);
+	request[1] = IFL_STRESS_BEGIN;
+	zassert_equal(verification_handle_request(request, sizeof(request), response,
+						  sizeof(response), &len), IFL_STAT__OK);
+	zassert_true(verification_response_valid(request[0], response, len));
+	zassert_equal(verification_handle_request(request, sizeof(request), response,
+						  sizeof(response), &len), IFL_STAT__BUSY);
+	for (size_t i = 4; i < sizeof(payload); ++i) {
+		payload[i] = (uint8_t)i;
+	}
+	zassert_true(ifl_stress_frame(&frame));
+	sys_put_le32(2, payload);
+	for (size_t i = 4; i < sizeof(payload); ++i) {
+		payload[i] = (uint8_t)(i + 2);
+	}
+	zassert_true(ifl_stress_frame(&frame));
+	sys_put_le32(3, payload);
+	payload[4] ^= 0x80;
+	zassert_true(ifl_stress_frame(&frame));
+	ifl_stress_parser_error();
+	request[1] = IFL_STRESS_END;
+	zassert_equal(verification_handle_request(request, sizeof(request), response,
+						  sizeof(response), &len), IFL_STAT__OK);
+	zassert_equal(sys_get_le32(response + 14), 3);
+	zassert_equal(sys_get_le32(response + 18), 1);
+	zassert_equal(sys_get_le32(response + 22), 1);
+	zassert_equal(sys_get_le32(response + 26), 1);
+	zassert_true(ifl_stress_frame(&frame));
+	request[1] = IFL_STRESS_STATUS;
+	zassert_equal(verification_handle_request(request, sizeof(request), response,
+						  sizeof(response), &len), IFL_STAT__OK);
+	zassert_equal(sys_get_le32(response + 14), 3);
+	response[1] = 8;
+	zassert_false(verification_response_valid(request[0], response, len));
+}
+
+ZTEST(verification, test_ifl_stress_load_can_stop_and_restart)
+{
+	uint8_t response[IFL_STRESS_STATUS_SIZE];
+
+	for (int i = 0; i < 2; ++i) {
+		zassert_ok(ifl_stress_control(IFL_STRESS_BEGIN_LOAD, response, sizeof(response)));
+		zassert_equal(response[1] & 1U, 1U);
+		zassert_ok(ifl_stress_control(IFL_STRESS_END, response, sizeof(response)));
+		zassert_equal(response[1], 0);
+	}
+}
 
 int cloud_update_service_start(void)
 {

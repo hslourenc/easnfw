@@ -87,6 +87,7 @@ target_sources(app PRIVATE
 	../../ifl/thread_ifl_command_rx.c
 	../../ifl/thread_ifl_command_tx.c
 	../../verification/verification.c
+	../../verification/ifl_stress.c
 	../../verification/upload.c
 	../../verification/thread_upload.c
 )

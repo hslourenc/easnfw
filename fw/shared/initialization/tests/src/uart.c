@@ -293,6 +293,7 @@ ZTEST(ifl_uart, test_receive_loss_buffers_and_cleanup)
 {
 	struct uart_event event;
 	struct ifl_uart_buffer_stats stats;
+	struct ifl_uart_queue_stats queue_stats;
 	uint8_t *first_buffer;
 	uint8_t response[2];
 	size_t response_len;
@@ -329,12 +330,16 @@ ZTEST(ifl_uart, test_receive_loss_buffers_and_cleanup)
 	zassert_equal(chunk.data[0], 0xa5);
 	zassert_equal(chunk.loss_count, 0);
 
+	ifl_uart_verify_queue_start();
 	for (int i = 0; i < CONFIG_IFL_RX_CHUNK_QUEUE_SIZE; ++i) {
-		zassert_ok(k_msgq_put(&ifl_rx_chunk_queue, &chunk, K_NO_WAIT));
+		emit(&event);
 	}
 	emit(&event);
 	zassert_ok(k_sem_take(&error_reported, K_NO_WAIT));
 	zassert_equal(last_error, ERR_IFL_RX_CHUNK_QUEUE_FULL);
+	ifl_uart_verify_queue_get(&queue_stats, true);
+	zassert_equal(queue_stats.peak, CONFIG_IFL_RX_CHUNK_QUEUE_SIZE);
+	zassert_equal(queue_stats.loss_count, 1);
 	k_msgq_purge(&ifl_rx_chunk_queue);
 	emit(&event);
 	zassert_ok(k_msgq_get(&ifl_rx_chunk_queue, &chunk, K_NO_WAIT));

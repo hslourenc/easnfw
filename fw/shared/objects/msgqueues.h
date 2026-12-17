@@ -13,6 +13,10 @@ struct ifl_chunk_msgq_data {
 	size_t len;
 	int64_t time_ms;
 	uint64_t loss_count;
+#ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
+	/** Cycle counter sampled when the UART event was queued. */
+	uint32_t verification_cycles;
+#endif
 };
 
 /** A received frame with payload storage owned by the queue message. */

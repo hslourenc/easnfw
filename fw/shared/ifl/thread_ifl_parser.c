@@ -5,6 +5,10 @@
 #include "objects/semaphores.h"
 #include "objects/threads.h"
 
+#ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
+#include "verification/ifl_stress.h"
+#endif
+
 #include <string.h>
 #include <zephyr/logging/log.h>
 
@@ -25,6 +29,11 @@ static int deliver_frame(const struct ifl_frame *frame, uint64_t order, void *co
 	struct k_msgq *queue;
 
 	ARG_UNUSED(context);
+#ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
+	if (ifl_stress_frame(frame)) {
+		return 0;
+	}
+#endif
 	received.type = frame->type;
 	received.command = frame->command;
 	memcpy(received.request_id, frame->request_id, sizeof(received.request_id));
@@ -47,6 +56,9 @@ static void report_error(enum ifl_parser_error error, void *context)
 	};
 
 	ARG_UNUSED(context);
+#ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
+	ifl_stress_parser_error();
+#endif
 	if (error_handling_report(errors[error]) != 0) {
 		LOG_ERR("Failed to report IFL parser error %d", (int)error);
 	}
@@ -91,6 +103,9 @@ void ifl_parser_thread_entry(void *arg1, void *arg2, void *arg3)
 			report_error(IFL_PARSER_FRAME_INVALID, NULL);
 			continue;
 		}
+#ifdef CONFIG_EASNFW_IMG_TYPE_VERIF
+		ifl_stress_chunk_received(message.verification_cycles);
+#endif
 		chunk = (struct ifl_rx_chunk) {
 			.data = message.data, .len = message.len,
 			.time_ms = message.time_ms, .loss_count = message.loss_count,
