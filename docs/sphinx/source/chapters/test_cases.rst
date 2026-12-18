@@ -311,7 +311,7 @@ Expected Results
 """"""""""""""""
 
 The command reports ``request:1`` and ``tx:0``
-(:c:enumerator:`IFL_TX_REQ_STATUS_SUCCESS`).
+(``IFL_TX_REQ_STATUS_SUCCESS``).
 
 .. _easnfw_common_req_003_test_cases:
 
@@ -900,7 +900,7 @@ Procedure
 Expected Results
 """"""""""""""""
 
-The command reports ``init:1`` (:c:enumerator:`IFL_INIT_STATUS_SUCCESS`).
+The command reports ``init:1`` (``IFL_INIT_STATUS_SUCCESS``).
 
 .. _easnfw_common_req_012_tc_002:
 
@@ -918,7 +918,7 @@ Procedure
 Expected Results
 """"""""""""""""
 
-The command reports ``init:1`` (:c:enumerator:`IFL_INIT_STATUS_SUCCESS`).
+The command reports ``init:1`` (``IFL_INIT_STATUS_SUCCESS``).
 
 .. _easnfw_common_req_013_test_cases:
 
@@ -943,8 +943,8 @@ Procedure
 Expected Results
 """"""""""""""""
 
-The status reports ``handshake:1`` (:c:enumerator:`PEER_HANDSHAKE_STATUS_SUCCESS`),
-``request:1``, ``tx:0`` (:c:enumerator:`IFL_TX_REQ_STATUS_SUCCESS`),
+The status reports ``handshake:1`` (``PEER_HANDSHAKE_STATUS_SUCCESS``),
+``request:1``, ``tx:0`` (``IFL_TX_REQ_STATUS_SUCCESS``),
 ``ack_timeout:0``, ``acked:1``, ``accepted:1`` and ``response_timeout:0``.
 The peer snapshot is valid, contains the recorded EASNFW-CLOUD version and
 includes a reset-cause field.
@@ -967,8 +967,8 @@ Procedure
 Expected Results
 """"""""""""""""
 
-The status reports ``handshake:1`` (:c:enumerator:`PEER_HANDSHAKE_STATUS_SUCCESS`),
-``request:1``, ``tx:0`` (:c:enumerator:`IFL_TX_REQ_STATUS_SUCCESS`),
+The status reports ``handshake:1`` (``PEER_HANDSHAKE_STATUS_SUCCESS``),
+``request:1``, ``tx:0`` (``IFL_TX_REQ_STATUS_SUCCESS``),
 ``ack_timeout:0``, ``acked:1``, ``accepted:1`` and ``response_timeout:0``.
 The peer snapshot is valid, contains the recorded EASNFW-SENSOR version and
 includes a reset-cause field.

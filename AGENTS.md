@@ -34,11 +34,8 @@
   EASNFW-SENSOR-SHELL rather than SENSOR, CLOUD, CLI, or SHELL when referring
   to those components.
 - Prefer Sphinx references to repeating symbol names or duplicating
-  documentation. Use the appropriate qualified C-domain roles, such as
-  `:c:struct:`, `:c:member:`, and `:c:enumerator:`.
-- Keep generated API documentation sourced from public headers. Avoid a
-  separate generated-doc section for a symbol when its containing enum or
-  struct directive already documents it.
+  documentation when a documentation target exists. Use inline code for
+  source symbols without documentation targets.
 - In test cases, put actions and setup only under **Procedure** and observable
   outcomes only under **Expected results**. Match the terminology, command
   formatting, and case style of nearby test cases.
@@ -81,6 +78,39 @@
   event handlers (interrupt context) short and doing the data processing in
   threads.
 
+## Building the firmware
+
+- On Linux/macOS, prefer `tools/build/build.py`:
+  `python3 tools/build/build.py --ncs-path ~/ncs/v3.4.2`. It requires Python 3.9+ and
+  `nrfutil sdk-manager` with a matching installed toolchain; it needs no
+  additional host Python packages. The selected toolchain supplies `west`
+  and build-time Python.
+- `--component` selects `easnfw-sensor`, `easnfw-cloud`, or `both` (default).
+  `--build-type` selects `development` (default), `production`, `debug`,
+  `verification`, or `natural`.
+- Builds are always pristine. Defaults are
+  `fw/easnfw-sensor/build_<build_type>` and
+  `fw/easnfw-cloud/build_<build_type>`. Use `--out-dir-sensor` and
+  `--out-dir-cloud` for separate retained outputs. Never point outputs at
+  source trees or unrelated data. SDK build output paths cannot contain
+  whitespace; the script rejects them before invoking the build.
+- `--signing-key PATH` overrides application and MCUboot signing settings
+  together. Do not commit keys; default SDK signing keys are not release keys.
+- `--static-analysis` enables optional GCC analysis for project-owned
+  application/shared C sources, including the application-side trial watchdog.
+  It is off by default. Keep analyzer flags off SDK/generated sources even
+  when the SDK adds sources to the `app` target. Included SDK headers still
+  need parsing. Verify actual compiler flags; MCUboot/TF-M remain excluded.
+  Analysis builds disable switch-table conversion for a reproduced GCC 14 analyzer
+  false positive; do not apply that workaround to ordinary builds.
+- The script builds only; before any separate flashing operation, verify
+  the build directory, board and unique probe identity. See the development
+  chapter for environment setup, direct `west` commands and analysis limits.
+- Run helper tests with
+  `python3 -m unittest discover -s tools/build/tests -p test_build.py`.
+  The CMake source-scope regression needs CMake and GCC 10+; use the SDK
+  environment when these tools are not on the host PATH.
+
 ## Building the documentation
 
 - The documentation virtual environment (`.venv`) is local and is not
@@ -100,6 +130,6 @@
   sphinx-build -b html docs/sphinx/source docs/sphinx/build/html
   ```
 
-  Documentation builds also require Doxygen and Java. See
+  Documentation builds also require Java. See
   `env-cfg/docs-requirements.txt` and
   `docs/sphinx/source/chapters/developing_easnfw.rst` for setup details.

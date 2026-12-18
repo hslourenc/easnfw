@@ -69,29 +69,61 @@ MISO P0.10 and CS P0.11. See the introduction's
 
 ## Build and flash
 
-Install nRF Connect SDK v3.4.2 and launch its configured toolchain terminal;
+Install nRF Connect SDK v3.4.2, its matching toolchain, and `nrfutil` with
+`sdk-manager` available on `PATH`. On Linux/macOS, build with Python 3.9+
+from an ordinary terminal; no host Python packages or activated virtual
+environment are required:
+
+```sh
+python3 tools/build/build.py --ncs-path ~/ncs/v3.4.2
+```
+
+This builds both development images. The script launches the matching
+toolchain, sources the selected SDK's Zephyr environment, and uses that
+environment's `west` and build-time Python. It does not install dependencies
+or flash boards. Every build is **pristine**, replacing the selected build
+directory's previous build outputs.
+
+| Option | Values / default |
+|---|---|
+| `--ncs-path PATH` | Required initialized SDK workspace |
+| `--component` | `easnfw-sensor`, `easnfw-cloud`, `both` (default) |
+| `--build-type` | `development` (default), `production`, `debug`, `verification`, `natural` |
+| `--signing-key PATH` | Optional ECDSA-P256 PEM key for application signing and matching MCUboot |
+| `--static-analysis` | Optional GCC analyzer for project-owned application/shared C sources; off by default |
+| `--out-dir-sensor PATH` | Override `fw/easnfw-sensor/build_<build_type>` |
+| `--out-dir-cloud PATH` | Override `fw/easnfw-cloud/build_<build_type>` |
+
+Defaults are relative to the repository; supplied relative paths are relative
+to the invocation directory. Quote arguments containing spaces, but use build
+output paths **without whitespace**: SDK v3.4.2 has unquoted generated compiler
+flags for those paths, so the script rejects them before building. Output overrides
+must identify new/empty directories or matching prior sysbuild directories;
+source trees, unrelated nonempty directories, and overlapping outputs are
+rejected.
+
+```sh
+python3 tools/build/build.py --ncs-path ~/ncs/v3.4.2 --component easnfw-sensor --build-type debug
+python3 tools/build/build.py --ncs-path ~/ncs/v3.4.2 --build-type natural --static-analysis \
+  --out-dir-sensor fw/easnfw-sensor/build_natural_analysis \
+  --out-dir-cloud fw/easnfw-cloud/build_natural_analysis
+```
+
+Analysis excludes SDK and generated C sources, including SDK sources added
+directly to the application target. MCUboot and TF-M are also excluded.
+Included SDK headers must still be parsed and can contribute diagnostics.
+See the [build and analysis workflow](docs/sphinx/source/chapters/developing_easnfw.rst#firmware-build-script).
+Analysis builds disable switch-table conversion to avoid a reproduced GCC 14
+analyzer false positive; ordinary builds retain their original optimization.
+
+For direct `west` builds, first launch a configured toolchain terminal;
 the [development guide](docs/sphinx/source/chapters/developing_easnfw.rst)
-has Linux, macOS and Windows setup details. Run builds from the repository root.
+has Linux, macOS and Windows setup details and direct commands.
 Confirm the SDK version and inspect the resulting build configuration.
 All image types treat compiler warnings as errors by default, including
 MCUboot and EASNFW-CLOUD's TF-M secure firmware.
 
-**Default EASNFW-SENSOR development image:**
-
-```sh
-west build --sysbuild --pristine -b nrf5340_audio_dk/nrf5340/cpuapp fw/easnfw-sensor/app -d fw/easnfw-sensor/app/build
-```
-
-**EASNFW-CLOUD development image (default):**
-
-```sh
-west build --sysbuild --pristine -b nrf9151dk/nrf9151/ns fw/easnfw-cloud/app -d fw/easnfw-cloud/app/build
-```
-
-Both applications support `prod.conf`, `dbg.conf`, `verif.conf` and
-`natural.conf`. Select one by adding `-- -DEXTRA_CONF_FILE=<fragment>` to
-the corresponding build command; omit the fragment for development. The
-natural verification images simulate delivery and inject failures: records
+The natural verification images simulate delivery and inject failures: records
 may be deleted without a cloud copy. Use disposable data only; see the
 [verification guide](docs/sphinx/source/chapters/verification.rst).
 They also report thread stack/CPU usage and shared heap/slab usage once per
@@ -108,11 +140,11 @@ manually. Do not rely on the first detected probe when multiple boards are
 connected. Flash only the matching build:
 
 ```sh
-west flash -d fw/easnfw-sensor/app/build --no-rebuild --dev-id SENSOR_PROBE_ID
+west flash -d fw/easnfw-sensor/build_development --no-rebuild --dev-id SENSOR_PROBE_ID
 ```
 
 ```sh
-west flash -d fw/easnfw-cloud/app/build --no-rebuild --dev-id CLOUD_PROBE_ID
+west flash -d fw/easnfw-cloud/build_development --no-rebuild --dev-id CLOUD_PROBE_ID
 ```
 
 Flashing replaces the selected board's firmware.
@@ -157,7 +189,7 @@ python -m pip install -r env-cfg/easnfwcli-requirements.txt
 python -m pip install -e tools/easnfwcli
 ```
 
-For documentation, install `env-cfg/docs-requirements.txt`, Doxygen and Java,
+For documentation, install `env-cfg/docs-requirements.txt` and Java,
 and set `PLANTUML_JAR` to an installed PlantUML jar. Then build directly:
 
 ```sh

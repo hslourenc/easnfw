@@ -67,3 +67,6 @@ target_sources_ifdef(CONFIG_EASNFW_IMG_TYPE_NATURAL app PRIVATE
 target_sources_ifndef(CONFIG_EASNFW_MOCK_DELIVERY app PRIVATE
 	src/backend_unavailable.c
 )
+
+include(${CMAKE_CURRENT_LIST_DIR}/../../shared/gcc_analysis.cmake)
+easnfw_enable_gcc_analysis(app)

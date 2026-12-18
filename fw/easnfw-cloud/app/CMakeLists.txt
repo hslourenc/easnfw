@@ -67,3 +67,6 @@ target_sources_ifdef(CONFIG_EASNFW_AUTOMATIC_UPDATE_COORDINATOR app PRIVATE
 	../../shared/fw_upgrade/thread_receiver.c
 	../../shared/fw_upgrade/trial.c
 )
+
+include(${CMAKE_CURRENT_LIST_DIR}/../../shared/gcc_analysis.cmake)
+easnfw_enable_gcc_analysis(app)

@@ -225,3 +225,17 @@ The trial watchdog depends on compatible firmware and does not prove that
 signed compatibility metadata reflects actual behavior. It cannot recover every
 bootloader failure and does not detect a hung confirmed application. See
 :ref:`experimental_automatic_update` for the detailed watchdog constraints.
+
+.. _limitation_gcc_analysis:
+
+GCC Static Analysis Coverage
+=============================
+
+The optional :ref:`firmware_build_script` analysis mode covers project-owned
+application/shared C sources, not SDK/generated C sources, MCUboot or TF-M.
+SDK headers included by application code must still be parsed, and their
+inline definitions can contribute diagnostics. A successful application
+analysis does not establish that the SDK is free of defects.
+
+Static analysis does not prove thread/interrupt synchronization or real-time
+behavior, and does not replace requirement-linked tests or hardware runs.

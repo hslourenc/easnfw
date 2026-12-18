@@ -6,6 +6,8 @@ doc/requirements/out/*.toc
 *.bak
 fw/easnfw-sensor/app/build*/
 fw/easnfw-cloud/app/build*/
+fw/easnfw-sensor/build_*/
+fw/easnfw-cloud/build_*/
 docs/sphinx/build/
 .vscode/
 .github/skills/

@@ -81,8 +81,8 @@ drops and receive-loss events. The counters reset at UART initialization;
 loss events include UART restarts, not only queue drops. A zero high-water
 mark can occur when received chunks are handed directly to a waiting consumer.
 ``CONNECTIVITY`` and ``CLOUD_STATUS`` report changes observed while polling
-EASNFW-CLOUD readiness, using :c:enum:`cloud_connectivity_state` and
-:c:enum:`ifl_utc_source` values. Brief transitions between polls may be
+EASNFW-CLOUD readiness, using ``cloud_connectivity_state`` and
+``ifl_utc_source`` values. Brief transitions between polls may be
 missed; EASNFW-SENSOR stops polling after readiness is reached.
 ``RECORD_DELIVERY_START`` identifies each product-record delivery attempt.
 Full-record validation and new delivery attempts defer while a record writer
@@ -120,7 +120,7 @@ Each report includes:
 * Thread names, stack size, estimated peak stack use and remaining untouched
   stack space, including SDK workers and the reporting thread. Project-owned
   runtime-created workers are named through
-  :c:func:`resource_monitor_name_thread`. Threads that have already exited
+  ``resource_monitor_name_thread()``. Threads that have already exited
   are not included.
 * Per-thread cumulative CPU utilization and execution cycles from Zephyr's
   thread runtime statistics, plus the interrupt-stack high-water mark.
@@ -743,7 +743,7 @@ The peer-information response contains a boolean validity byte. When valid,
 it is followed by the eight-byte receive order, four-byte reset cause, one-byte
 version length and the UTF-8 version. Multi-byte integers are little-endian.
 An unsupported operation is rejected. The asynchronous operation returns a
-one-byte :c:enum:`ifl_tx_request_status`; repeated requests may produce
+one-byte ``ifl_tx_request_status``; repeated requests may produce
 multiple firmware-information commands, which are safe to repeat.
 The receive-buffer response contains three four-byte little-endian counters:
 successful buffer handoffs, releases and handoffs reusing the latest released

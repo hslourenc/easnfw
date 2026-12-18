@@ -66,6 +66,142 @@ setting also propagates to TF-M. Compiler warnings fail the build rather
 than being suppressed. This setting does not promote SDK configuration or
 deprecation notices from Kconfig/CMake to compiler errors.
 
+.. _firmware_build_script:
+
+Python build entry point (Linux/macOS)
+---------------------------------------
+
+Use ``tools/build/build.py`` with Python 3.9 or newer. Install
+``nrfutil`` with its ``sdk-manager`` command and the matching SDK/toolchain
+beforehand. The script uses only the Python standard library: no host
+virtual environment or additional Python requirements are needed.
+
+From an ordinary terminal at the repository root:
+
+.. code-block:: console
+
+   python3 tools/build/build.py --ncs-path ~/ncs/v3.4.2
+
+The required path identifies the initialized SDK workspace containing
+``nrf/VERSION``, ``zephyr/zephyr-env.sh`` and ``.west/config``. Its version
+metadata selects the matching installed toolchain through ``nrfutil``;
+the installation directory does not need to be named after the version.
+The script sources that SDK's Zephyr environment and uses the toolchain's
+``west`` and build-time Python, not the host interpreter used to start the
+script. Dependencies are not installed automatically.
+
+Run the build script's standard-library regression tests from the repository
+root with:
+
+.. code-block:: console
+
+   python3 -m unittest discover -s tools/build/tests -p test_build.py
+
+The source-scope regression also configures a small CMake fixture. Run tests
+in the SDK toolchain environment to exercise it when CMake/GCC are not
+available on the host PATH; it is skipped without CMake and GCC 10 or newer.
+
+.. list-table:: Build options
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Option
+     - Behavior
+   * - ``--ncs-path PATH``
+     - Required SDK workspace path.
+   * - ``--component``
+     - ``easnfw-sensor``, ``easnfw-cloud`` or ``both``; default ``both``.
+   * - ``--build-type``
+     - ``development`` (default), ``production``, ``debug``,
+       ``verification`` or ``natural``.
+   * - ``--signing-key PATH``
+     - Optional ECDSA-P256 PEM signing key, applied consistently to
+       application signing and MCUboot's embedded verification key.
+   * - ``--static-analysis``
+     - Enable GCC analysis for project-owned application/shared C sources;
+       disabled by default.
+   * - ``--out-dir-sensor PATH``
+     - Override ``fw/easnfw-sensor/build_<build_type>``.
+   * - ``--out-dir-cloud PATH``
+     - Override ``fw/easnfw-cloud/build_<build_type>``.
+
+Development uses the base application configuration. Production, debug,
+verification and natural select ``prod.conf``, ``dbg.conf``, ``verif.conf``
+and ``natural.conf``, respectively. All five types support both components.
+
+.. code-block:: console
+
+   python3 tools/build/build.py --ncs-path ~/ncs/v3.4.2 --component easnfw-sensor --build-type production
+   python3 tools/build/build.py --ncs-path ~/ncs/v3.4.2 --component easnfw-cloud --build-type verification
+   python3 tools/build/build.py --ncs-path ~/ncs/v3.4.2 --build-type debug --signing-key /secure/path/release.pem
+
+Every invocation performs a pristine sysbuild, replacing previous build
+outputs in the selected directories. This prevents stale configuration
+when changing image types, signing keys or analysis mode. Default output
+paths are relative to the repository, independent of the current directory.
+User-supplied relative paths are relative to the invocation directory;
+home-directory expansion is supported. Quote paths containing spaces.
+Build output paths cannot contain whitespace: SDK v3.4.2 generates some
+unquoted compiler flags for these paths. The script rejects such outputs
+before building rather than attempting an SDK patch or silent relocation.
+Outputs must be new/empty directories or identifiable prior sysbuild
+directories for the matching application. Protected inputs, application
+source trees, unrelated nonempty directories and overlapping component
+outputs are rejected before either build begins. An output override for
+an unselected component is an error.
+
+Builds run sequentially when both components are selected. Failure stops
+the invocation with a nonzero exit status. The script does not flash,
+reset or recover devices. Use the actual selected output directory for
+any subsequent flashing operation. A signing-key override changes which
+images the newly built MCUboot accepts; it does not provision devices.
+Without an override, existing signing configuration is unchanged, including
+the SDK development-key warning. Never use the SDK development key as a
+production release key.
+
+Optional GCC static analysis
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Use ``--static-analysis`` with any build type. For example, retain natural
+analysis outputs separately from ordinary builds:
+
+.. code-block:: console
+
+   python3 tools/build/build.py --ncs-path ~/ncs/v3.4.2 --build-type natural --static-analysis --out-dir-sensor fw/easnfw-sensor/build_natural_analysis --out-dir-cloud fw/easnfw-cloud/build_natural_analysis
+
+Repeat with ``development``, ``production``, ``debug``, ``verification`` and
+``natural`` for the complete ten-configuration matrix. The script enables
+``app_EASNFW_GCC_ANALYSIS=ON``; project CMake adds ``-fanalyzer`` only to
+project-owned C sources in the application and shared modules, including
+the application-side trial-watchdog library. This requires analyzer-enabled
+GCC 10 or newer. The compiler warnings-as-errors policy remains enabled,
+so analyzer diagnostics can stop a build.
+
+Analyzed sources also receive ``-fno-tree-switch-conversion``.
+With the installed GCC 14.3.0, conversion of the verification command switch
+to a compiler-generated lookup table produced a spurious out-of-bounds
+diagnostic. Recompiling the unchanged source with that conversion disabled
+removed the diagnostic. This analysis-only optimization setting does not
+disable any warning or change ordinary builds.
+
+SDK and generated C sources are excluded, including SDK sources added
+directly to the ``app`` target. Source ownership is checked rather than
+assuming every source in that target belongs to the project. MCUboot and
+EASNFW-CLOUD's TF-M remain ordinary builds, without analyzer flags.
+Check actual compilation commands when reporting coverage.
+
+Included SDK headers still need parsing, and inline definitions used by
+application code can contribute analyzer findings. This is not a full SDK
+analysis. Static analysis does not prove thread/interrupt synchronization
+or real-time I2S/UART behavior, and does not replace requirement-linked tests
+or hardware runs. See :ref:`limitation_gcc_analysis` for coverage boundaries.
+
+Direct west builds
+------------------
+
+The following commands require the configured toolchain environment
+described above; unlike ``tools/build/build.py``, they do not initialize it.
+
 Use sysbuild to include MCUboot. These commands build the default
 EASNFW-SENSOR development image and the default non-verification
 EASNFW-CLOUD image:
@@ -131,10 +267,9 @@ Building the Documentation
 ==========================
 
 Install the Python packages pinned in ``env-cfg/docs-requirements.txt``. The
-build also requires Doxygen, Java, and a PlantUML jar; set ``PLANTUML_JAR`` to
-that jar's path. Run Sphinx directly from the repository root; the configuration
-invokes Doxygen and the generated site is written to
-``docs/sphinx/build/html``.
+build also requires Java and a PlantUML jar; set ``PLANTUML_JAR`` to
+that jar's path. Run Sphinx directly from the repository root; the generated
+site is written to ``docs/sphinx/build/html``.
 
 **Linux and macOS:**
 

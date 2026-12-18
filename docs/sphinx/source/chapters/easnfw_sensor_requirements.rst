@@ -922,9 +922,9 @@ does not inspect a hardware logging transport.
    After the step specified by :ref:`sensor_req_img_confirm`, EASNFW-SENSOR shall
    initialize NVS, and if NVS initialization suceeds, test if NVS can be read from
    and written to by reading
-   :c:enumerator:`easnfwsensor_nvs_entries.NVS_ENTRY__RESET_REAS` and
+   ``easnfwsensor_nvs_entries.NVS_ENTRY__RESET_REAS`` and
    then clearing it, and save the results as described in
-   :c:struct:`easnfw_nvs_init_results`.
+   ``easnfw_nvs_init_results``.
 
    Verification
    ^^^^^^^^^^^^
@@ -934,18 +934,18 @@ does not inspect a hardware logging transport.
    Procedure:
 
    #. **EASNFW-CLI:** Set
-      :c:enumerator:`easnfwsensor_nvs_entries.NVS_ENTRY__RESET_REAS` to a known
+      ``easnfwsensor_nvs_entries.NVS_ENTRY__RESET_REAS`` to a known
       reset reason
    #. **EASNFW-CLI:** Reset EASNFW-SENSOR
    #. **EASNFW-CLI:** Wait until EASNFW-SENSOR is ready to receive commands from
       EASNFW-CLI
-   #. **EASNFW-CLI:** Get EASNFW-SENSOR's :c:struct:`easnfw_nvs_init_results`
+   #. **EASNFW-CLI:** Get EASNFW-SENSOR's ``easnfw_nvs_init_results``
 
    Expected results:
 
-   * :c:member:`easnfw_nvs_init_results.init_stat`, :c:member:`easnfw_nvs_init_results.rd_stat`,
-   and :c:member:`easnfw_nvs_init_results.wr_stat` indicate success.
-   * :c:member:`easnfw_nvs_init_results.reset_reas` is equal to the reset reason set in
+   * ``easnfw_nvs_init_results.init_stat``, ``easnfw_nvs_init_results.rd_stat``,
+   and ``easnfw_nvs_init_results.wr_stat`` indicate success.
+   * ``easnfw_nvs_init_results.reset_reas`` is equal to the reset reason set in
    the first step.
 
    **SENSOR-REQ-002-TC-002: NVS initialization failure**
@@ -956,48 +956,48 @@ does not inspect a hardware logging transport.
    #. **EASNFW-CLI:** Reset EASNFW-SENSOR
    #. **EASNFW-CLI:** Wait until EASNFW-SENSOR is ready to receive commands from
       EASNFW-CLI
-   #. **EASNFW-CLI:** Get EASNFW-SENSOR's :c:struct:`easnfw_nvs_init_results`
+   #. **EASNFW-CLI:** Get EASNFW-SENSOR's ``easnfw_nvs_init_results``
 
    Expected results:
 
-   * :c:member:`easnfw_nvs_init_results.init_stat` indicates failure.
+   * ``easnfw_nvs_init_results.init_stat`` indicates failure.
 
    **SENSOR-REQ-002-TC-003: NVS read failure**
 
    Procedure:
 
    #. **EASNFW-CLI:** Configure the test fixture so that reading
-      :c:enumerator:`easnfwsensor_nvs_entries.NVS_ENTRY__RESET_REAS` fails
+      ``easnfwsensor_nvs_entries.NVS_ENTRY__RESET_REAS`` fails
    #. **EASNFW-CLI:** Reset EASNFW-SENSOR
    #. **EASNFW-CLI:** Wait until EASNFW-SENSOR is ready to receive commands from
       EASNFW-CLI
-   #. **EASNFW-CLI:** Get EASNFW-SENSOR's :c:struct:`easnfw_nvs_init_results`
+   #. **EASNFW-CLI:** Get EASNFW-SENSOR's ``easnfw_nvs_init_results``
 
    Expected results:
 
-   * :c:member:`easnfw_nvs_init_results.init_stat` indicates success.
-   * :c:member:`easnfw_nvs_init_results.rd_stat` indicates failure.
+   * ``easnfw_nvs_init_results.init_stat`` indicates success.
+   * ``easnfw_nvs_init_results.rd_stat`` indicates failure.
 
    **SENSOR-REQ-002-TC-004: NVS write failure**
 
    Procedure:
 
    #. **EASNFW-CLI:** Set
-      :c:enumerator:`easnfwsensor_nvs_entries.NVS_ENTRY__RESET_REAS` to a known
+      ``easnfwsensor_nvs_entries.NVS_ENTRY__RESET_REAS`` to a known
       reset reason
    #. **EASNFW-CLI:** Configure the test fixture so that clearing
-      :c:enumerator:`easnfwsensor_nvs_entries.NVS_ENTRY__RESET_REAS` fails
+      ``easnfwsensor_nvs_entries.NVS_ENTRY__RESET_REAS`` fails
    #. **EASNFW-CLI:** Reset EASNFW-SENSOR
    #. **EASNFW-CLI:** Wait until EASNFW-SENSOR is ready to receive commands from
       EASNFW-CLI
-   #. **EASNFW-CLI:** Get EASNFW-SENSOR's :c:struct:`easnfw_nvs_init_results`
+   #. **EASNFW-CLI:** Get EASNFW-SENSOR's ``easnfw_nvs_init_results``
 
    Expected results:
 
-   * :c:member:`easnfw_nvs_init_results.init_stat` indicates success.
-   * :c:member:`easnfw_nvs_init_results.rd_stat` indicates success.
-   * :c:member:`easnfw_nvs_init_results.wr_stat` indicates failure.
-   * :c:member:`easnfw_nvs_init_results.reset_reas` is equal to the reset reason set in
+   * ``easnfw_nvs_init_results.init_stat`` indicates success.
+   * ``easnfw_nvs_init_results.rd_stat`` indicates success.
+   * ``easnfw_nvs_init_results.wr_stat`` indicates failure.
+   * ``easnfw_nvs_init_results.reset_reas`` is equal to the reset reason set in
    the first step.
 
    **Commands that need to be exposed by EASNFW-SENSOR:**
@@ -1006,7 +1006,7 @@ does not inspect a hardware logging transport.
    * ``set_nvs_test_failure <operation>``: configure the test fixture to fail the
    specified NVS operation (initialization, read, or write)
    * ``reset_easnfwsensor``: reset EASNFW-SENSOR
-   * ``get_nvs_init_results``: get the saved :c:struct:`easnfw_nvs_init_results`
+   * ``get_nvs_init_results``: get the saved ``easnfw_nvs_init_results``
 
    **Events that need to be logged by EASNFW-SENSOR:**
 
@@ -1017,7 +1017,7 @@ does not inspect a hardware logging transport.
 
    The test fixture needs to support setting the reset reason, forcing NVS
    initialization, read, and write failures, and retrieving the saved
-   :c:struct:`easnfw_nvs_init_results`. The write-failure test also assumes the
+   ``easnfw_nvs_init_results``. The write-failure test also assumes the
    reset-reason entry remains present when clearing it fails.
 
 
