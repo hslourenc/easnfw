@@ -128,6 +128,10 @@ available on the host PATH; it is skipped without CMake and GCC 10 or newer.
 Development uses the base application configuration. Production, debug,
 verification and natural select ``prod.conf``, ``dbg.conf``, ``verif.conf``
 and ``natural.conf``, respectively. All five types support both components.
+For EASNFW-SENSOR, the helper enables UART0 console hardware flow control in
+both the application and MCUboot only for verification and natural images.
+Other images omit it so console backpressure cannot hold up boot. This does
+not change the separate IFL UART's hardware flow control.
 
 .. code-block:: console
 
@@ -229,7 +233,13 @@ Select an EASNFW-SENSOR image explicitly by setting ``EXTRA_CONF_FILE``:
 
 .. code-block:: console
 
-   west build --sysbuild --pristine -b nrf5340_audio_dk/nrf5340/cpuapp fw/easnfw-sensor/app -d fw/easnfw-sensor/app/build -- -DEXTRA_CONF_FILE=verif.conf
+   west build --sysbuild --pristine -b nrf5340_audio_dk/nrf5340/cpuapp fw/easnfw-sensor/app -d fw/easnfw-sensor/app/build -- -DEXTRA_CONF_FILE=verif.conf -Dapp_EXTRA_DTC_OVERLAY_FILE="$PWD/fw/easnfw-sensor/app/console-flow-control.overlay" -Dmcuboot_EXTRA_DTC_OVERLAY_FILE="$PWD/fw/easnfw-sensor/app/console-flow-control.overlay"
+
+For a direct EASNFW-SENSOR natural build, substitute ``natural.conf`` and
+retain both overlay options. The absolute overlay path is needed for each
+sysbuild image; ``$PWD`` above assumes the repository root. Direct
+development, debug and production builds do not pass these options.
+Without them, direct verification builds also omit console flow control.
 
 Both applications default to development images and support ``prod.conf``,
 ``dbg.conf``, ``verif.conf`` and ``natural.conf``. For example, build the

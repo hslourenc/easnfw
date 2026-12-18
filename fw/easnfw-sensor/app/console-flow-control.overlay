@@ -1,0 +1,4 @@
+/* The Audio DK VCOM0 bridge requires flow control for reliable console output. */
+&uart0 {
+	hw-flow-control;
+};

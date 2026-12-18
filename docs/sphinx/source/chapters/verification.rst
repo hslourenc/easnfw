@@ -32,8 +32,9 @@ their output do not by themselves indicate a failed test run.
 Natural Verification Images
 ===========================
 
-Build both applications with ``-DEXTRA_CONF_FILE=natural.conf`` as described
-in :doc:`developing_easnfw`. These images use debug logging and normal
+Build both applications with ``--build-type natural`` using the build helper,
+or follow the direct ``west`` overlay instructions in
+:doc:`developing_easnfw`. These images use debug logging and normal
 automatic acquisition and delivery, without EASNFW-SENSOR-SHELL or automatic
 firmware updates. EASNFW-CLOUD simulates the delivery backend and injects
 transmission failures; no actual cloud delivery is exercised.

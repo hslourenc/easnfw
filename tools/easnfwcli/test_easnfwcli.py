@@ -1314,6 +1314,9 @@ class TestPreparation(unittest.TestCase):
                     self.assertEqual((source / "startup-failure.conf").read_text(),
                                      f"CONFIG_{symbol}=y\n")
                     self.assertIn("-DEXTRA_CONF_FILE=verif.conf;startup-failure.conf", args)
+                    options = common_prepare.sensor_console_options(source)
+                    for option in options:
+                        self.assertEqual(option in args, component == "sensor")
                     signed = Path(args[args.index("-d") + 1]) / "app/zephyr/zephyr.signed.bin"
                     signed.parent.mkdir(parents=True)
                     header = struct.pack("<IIHHIIBBHII", 0x96F3B83D, 0x50000, 0x200,
@@ -1406,9 +1409,36 @@ class TestPreparation(unittest.TestCase):
             common_prepare.prepare("123", log_dir=log_dir)
         self.assertEqual([event[0] for event in events], ["build", "flash"])
         self.assertIn("-DEXTRA_CONF_FILE=verif.conf", events[0][1])
+        for option in common_prepare.sensor_console_options(common_prepare.APP):
+            self.assertIn(option, events[0][1])
         self.assertEqual(events[1][1], "123")
         self.assertEqual(events[0][2]["log_path"], log_dir / "common-build.log")
         self.assertEqual(events[1][2]["log_path"], log_dir / "common-flash.log")
+
+    def test_automatic_preparation_enables_flow_control_only_for_sensor(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            key = root / "key.pem"
+            key.touch()
+            sensor = root / "sensor"
+            cloud = root / "cloud"
+            for baseline in (sensor, cloud):
+                config = baseline / "app/zephyr/.config"
+                config.parent.mkdir(parents=True)
+                config.write_text(f'CONFIG_MCUBOOT_SIGNATURE_KEY_FILE="{key}"\n')
+            events = []
+            with patch.object(common_prepare, "CLI_DIR", root), \
+                 patch.object(common_prepare, "BUILD", sensor), \
+                 patch.object(common_prepare, "CLOUD_BUILD", cloud), \
+                 patch.object(common_prepare, "west",
+                              side_effect=lambda *args, **kwargs: events.append(args)):
+                common_prepare.prepare_automatic("sensor-id", "cloud-id", root, lambda: None)
+            builds = [event for event in events if event[0] == "build"]
+            self.assertEqual(len(builds), 4)
+            for event in builds:
+                options = common_prepare.sensor_console_options(common_prepare.APP)
+                for option in options:
+                    self.assertEqual(option in event, common_prepare.APP in event)
 
     def test_west_redirects_output_and_reports_success_and_failure(self):
         real_run = subprocess.run

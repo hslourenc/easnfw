@@ -17,6 +17,13 @@ AUTOMATIC_SENSOR_BUILD = CLI_DIR / "build/automatic-sensor"
 AUTOMATIC_CLOUD_BUILD = CLI_DIR / "build/automatic-cloud"
 
 
+def sensor_console_options(app):
+    """Keep verification console flow control in both sysbuild images."""
+    overlay = app / "console-flow-control.overlay"
+    return (f"-Dapp_EXTRA_DTC_OVERLAY_FILE={overlay}",
+            f"-Dmcuboot_EXTRA_DTC_OVERLAY_FILE={overlay}")
+
+
 def workspace():
     zephyr = os.environ.get("ZEPHYR_BASE")
     if not zephyr or not (Path(zephyr) / "CMakeLists.txt").is_file():
@@ -77,7 +84,7 @@ def prepare(device_id, log_dir=None):
     if not device_id:
         raise ValueError("--device-id is required for common preparation")
     west("build", "--sysbuild", "--pristine", "-b", BOARD, APP, "-d", BUILD,
-         "--", "-DEXTRA_CONF_FILE=verif.conf",
+         "--", "-DEXTRA_CONF_FILE=verif.conf", *sensor_console_options(APP),
          log_path=log_dir / "common-build.log" if log_dir else None,
          description=f"Building EASNFW-SENSOR verification image for {BOARD} in {BUILD}")
     flash(device_id, log_path=log_dir / "common-flash.log" if log_dir else None)
@@ -110,6 +117,7 @@ def prepare_automatic(sensor_id, cloud_id, log_dir, before_flash):
             ("SENSOR", BOARD, APP, BUILD), ("CLOUD", CLOUD_BOARD, CLOUD_APP, CLOUD_BUILD)):
         west("build", "--sysbuild", "--pristine", "-b", board, app, "-d", build,
              "--", "-DEXTRA_CONF_FILE=verif.conf",
+             *(sensor_console_options(app) if component == "SENSOR" else ()),
              log_path=log_dir / f"official-{component.lower()}-build.log",
              description=f"Building retained EASNFW-{component} verification image")
     config = CLI_DIR / "build/automatic-cloud.conf"
@@ -127,6 +135,7 @@ def prepare_automatic(sensor_id, cloud_id, log_dir, before_flash):
             raise RuntimeError(f"cannot determine EASNFW-{component} baseline signing key")
         west("build", "--sysbuild", "--pristine", "-b", board, app, "-d", build,
              "--", f"-DEXTRA_CONF_FILE={conf}",
+             *(sensor_console_options(app) if component == "SENSOR" else ()),
              f'-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE="{key.group(1)}"',
              "-DSB_CONFIG_EASNFW_TRIAL_WATCHDOG=y",
              "-DSB_CONFIG_EASNFW_TRIAL_WATCHDOG_TIMEOUT_MS=30000",

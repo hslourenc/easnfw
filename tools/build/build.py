@@ -150,6 +150,12 @@ def build_commands(args):
         options = []
         if fragment:
             options.append(f"-DEXTRA_CONF_FILE={fragment}")
+        if component == "easnfw-sensor" and args.build_type in ("verification", "natural"):
+            overlay = app / "console-flow-control.overlay"
+            if not overlay.is_file():
+                raise ValueError(f"Console flow-control overlay is missing: {overlay}")
+            options.extend((f"-Dapp_EXTRA_DTC_OVERLAY_FILE={overlay}",
+                            f"-Dmcuboot_EXTRA_DTC_OVERLAY_FILE={overlay}"))
         if args.signing_key:
             options.append(f'-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE="{args.signing_key}"')
         if args.static_analysis:

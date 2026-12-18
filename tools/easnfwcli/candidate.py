@@ -71,6 +71,8 @@ def prepare(kind, output, candidate_version, custom_image=False, log_dir=None, *
             conf += ";startup-failure.conf"
         sysbuild_options = [f"-DEXTRA_CONF_FILE={conf}",
                             f'-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE="{key.group(1)}"']
+        if component == "sensor":
+            sysbuild_options.extend(common_prepare.sensor_console_options(source))
         if automatic:
             sysbuild_options += ["-DSB_CONFIG_EASNFW_TRIAL_WATCHDOG=y",
                                  "-DSB_CONFIG_EASNFW_TRIAL_WATCHDOG_TIMEOUT_MS=30000"]

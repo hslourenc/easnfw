@@ -116,6 +116,10 @@ See the [build and analysis workflow](docs/sphinx/source/chapters/developing_eas
 Analysis builds disable switch-table conversion to avoid a reproduced GCC 14
 analyzer false positive; ordinary builds retain their original optimization.
 
+For EASNFW-SENSOR, the helper enables console UART flow control only for
+verification and natural images, in both the application and MCUboot. See
+the development guide for equivalent direct `west` overlay options.
+
 For direct `west` builds, first launch a configured toolchain terminal;
 the [development guide](docs/sphinx/source/chapters/developing_easnfw.rst)
 has Linux, macOS and Windows setup details and direct commands.

@@ -28,6 +28,7 @@ class BuildTests(unittest.TestCase):
             app.mkdir(parents=True)
             for file in ("CMakeLists.txt", *filter(None, build.FRAGMENTS.values())):
                 (app / file).touch()
+        (self.repo / "fw/easnfw-sensor/app/console-flow-control.overlay").touch()
         for file in ("nrf/VERSION", "zephyr/zephyr-env.sh", ".west/config"):
             path = self.sdk / file
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -73,6 +74,24 @@ class BuildTests(unittest.TestCase):
             self.assertIn("-Dapp_EASNFW_GCC_ANALYSIS=ON", commands[0][2])
             self.assertFalse(any("ZEPHYR_SCA_VARIANT" in arg or "GCC_SCA_OPTS" in arg
                                  for arg in commands[0][2]))
+
+    def test_console_flow_control_only_for_sensor_verification_images(self):
+        overlay = self.repo / "fw/easnfw-sensor/app/console-flow-control.overlay"
+        for image in build.FRAGMENTS:
+            for component, _, command in build.build_commands(
+                    self.arguments("--build-type", image)):
+                with self.subTest(image=image, component=component):
+                    options = [arg for arg in command if "EXTRA_DTC_OVERLAY_FILE=" in arg]
+                    expected = ([f"-Dapp_EXTRA_DTC_OVERLAY_FILE={overlay}",
+                                 f"-Dmcuboot_EXTRA_DTC_OVERLAY_FILE={overlay}"]
+                                if component == "easnfw-sensor" and
+                                image in ("verification", "natural") else [])
+                    self.assertEqual(options, expected)
+
+    def test_missing_verification_overlay_fails_before_build(self):
+        (self.repo / "fw/easnfw-sensor/app/console-flow-control.overlay").unlink()
+        with self.assertRaisesRegex(ValueError, "Console flow-control overlay is missing"):
+            build.build_commands(self.arguments("--build-type", "verification"))
 
     def test_sdk_release_metadata_and_missing_installation(self):
         version_file = self.sdk / "nrf/VERSION"
