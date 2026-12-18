@@ -44,6 +44,15 @@ config EASNFW_CONNECTIVITY_RETRY_SECONDS
 	int
 	default 1
 
+config EASNFW_TEST_MODEM_INIT_ERROR
+	int "Terminal modem initialization error injected by the native fixture"
+	range -4095 0
+	default 0
+
+config EASNFW_VERIF_FAIL_MODEM_INIT
+	bool "Exercise the verification image modem initialization failure hook"
+	default n
+
 config EASNFW_AUDIO_SAMPLE_RATE_HZ
 	int
 	default 48000

@@ -8,6 +8,7 @@
 #include "sensor_power_on.h"
 #include "record_delivery.h"
 #include "periodic_acquisition.h"
+#include "resource_monitor/resource_monitor.h"
 
 #include <errno.h>
 #include <zephyr/kernel.h>
@@ -121,6 +122,7 @@ int cloud_readiness_start(void)
 		atomic_set(&started, 0);
 		return -ENOMEM;
 	}
+	resource_monitor_name_thread(tid, "cloud_readiness");
 	return 0;
 }
 

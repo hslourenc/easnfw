@@ -3,6 +3,7 @@
  * @brief Encode, decode and manage the inter-firmware link.
  */
 #include "ifl.h"
+#include "resource_monitor/resource_monitor.h"
 
 #include <errno.h>
 #include <stdbool.h>
@@ -457,6 +458,7 @@ int ifl_init(const struct device *dev)
 		goto failed;
 	}
 	created[count++] = &tx_thread;
+	resource_monitor_name_thread(&tx_thread, "ifl_tx");
 	failure = IFL_INIT_STATUS_RX_THREAD_FAILED;
 	if (k_thread_create(&rx_thread, ifl_rx_stack, K_THREAD_STACK_SIZEOF(ifl_rx_stack),
 			    ifl_command_rx_thread_entry, &startup_gate, NULL, NULL,
@@ -465,6 +467,7 @@ int ifl_init(const struct device *dev)
 		goto failed;
 	}
 	created[count++] = &rx_thread;
+	resource_monitor_name_thread(&rx_thread, "ifl_rx");
 	failure = IFL_INIT_STATUS_FRAME_PARSER_THREAD_FAILED;
 	if (k_thread_create(&parser_thread, ifl_parser_stack,
 			    K_THREAD_STACK_SIZEOF(ifl_parser_stack), ifl_parser_thread_entry,
@@ -473,6 +476,7 @@ int ifl_init(const struct device *dev)
 		goto failed;
 	}
 	created[count++] = &parser_thread;
+	resource_monitor_name_thread(&parser_thread, "ifl_parser");
 	failure = IFL_INIT_STATUS_UART_RX_ENABLE_FAILED;
 	rx_attempted = true;
 	err = ifl_uart_rx_start();

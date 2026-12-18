@@ -73,6 +73,8 @@ Install nRF Connect SDK v3.4.2 and launch its configured toolchain terminal;
 the [development guide](docs/sphinx/source/chapters/developing_easnfw.rst)
 has Linux, macOS and Windows setup details. Run builds from the repository root.
 Confirm the SDK version and inspect the resulting build configuration.
+All image types treat compiler warnings as errors by default, including
+MCUboot and EASNFW-CLOUD's TF-M secure firmware.
 
 **Default EASNFW-SENSOR development image:**
 
@@ -92,6 +94,8 @@ the corresponding build command; omit the fragment for development. The
 natural verification images simulate delivery and inject failures: records
 may be deleted without a cloud copy. Use disposable data only; see the
 [verification guide](docs/sphinx/source/chapters/verification.rst).
+They also report thread stack/CPU usage and shared heap/slab usage once per
+minute.
 The normal images have no real cloud backend. Both applications use MCUboot and
 ECDSA-P256 image signing. Use the authorized release key for production, not
 the SDK development key; see the development guide for signing and update

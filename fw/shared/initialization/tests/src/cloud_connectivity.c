@@ -16,6 +16,7 @@
 #include <errno.h>
 #include <modem/lte_lc.h>
 #include <modem/nrf_modem_lib.h>
+#include <nrf_errno.h>
 #include <string.h>
 #include <zephyr/drivers/hwinfo.h>
 #include <zephyr/kernel.h>
@@ -26,9 +27,15 @@
 K_SEM_DEFINE(first_attempt, 0, 1);
 K_SEM_DEFINE(connected_setup, 0, 1);
 K_SEM_DEFINE(utc_requested, 0, 1);
+K_SEM_DEFINE(modem_attempted, 0, 1);
+K_SEM_DEFINE(modem_fatal_reported, 0, 1);
 static lte_lc_evt_handler_t event_handler;
 static date_time_evt_handler_t time_handler;
 static atomic_t attempts;
+static atomic_t modem_attempts;
+static atomic_t modem_fatals;
+static int64_t modem_attempt_times[3];
+static struct diagnostic_context modem_failure_context;
 static atomic_t utc_available;
 static int utc_error;
 static atomic_t polled_registration = ATOMIC_INIT(LTE_LC_NW_REG_REGISTERED_HOME);
@@ -65,7 +72,53 @@ void diagnostic_context_get(struct diagnostic_context *context)
 /** @brief Provide the nrf modem lib init test fixture. */
 int nrf_modem_lib_init(void)
 {
+	int attempt = atomic_inc(&modem_attempts);
+
+	if (attempt < ARRAY_SIZE(modem_attempt_times)) {
+		modem_attempt_times[attempt] = k_uptime_get();
+	}
+	k_sem_give(&modem_attempted);
+	if (CONFIG_EASNFW_TEST_MODEM_INIT_ERROR != 0) {
+		return CONFIG_EASNFW_TEST_MODEM_INIT_ERROR;
+	}
+	if (attempt == 0) {
+		return -NRF_ETIMEDOUT;
+	}
+	if (attempt == 1) {
+		return -NRF_EAGAIN;
+	}
 	return 0;
+}
+
+/** @brief Snapshot the modem status at the terminal fatal-report boundary. */
+int test_modem_init_failure_report(void)
+{
+	cloud_diagnostic_context_get(&modem_failure_context);
+	atomic_inc(&modem_fatals);
+	k_sem_give(&modem_fatal_reported);
+	return 0;
+}
+
+/** @brief Check that a transient modem failure delays all dependent startup. */
+static void assert_modem_retry(int expected_error)
+{
+	struct cloud_connectivity_status status;
+
+	zassert_ok(k_sem_take(&modem_attempted, K_SECONDS(3)));
+	for (int i = 0; i < 50; ++i) {
+		zassert_ok(cloud_connectivity_get(&status));
+		if (status.state == CLOUD_CONNECTIVITY_MODEM_ERROR &&
+		    status.error == expected_error) {
+			break;
+		}
+		k_sleep(K_MSEC(10));
+	}
+	zassert_equal(status.state, CLOUD_CONNECTIVITY_MODEM_ERROR);
+	zassert_equal(status.error, expected_error);
+	zassert_equal(cloud_power_on_get(), CLOUD_POWER_ON_NOT_QUEUED);
+	zassert_equal(atomic_get(&attempts), 0);
+	zassert_equal(atomic_get(&test_confirmation_calls), 0);
+	zassert_equal(atomic_get(&modem_fatals), 0);
 }
 
 /** @brief Provide the lte lc connect async test fixture. */
@@ -195,6 +248,10 @@ ZTEST(cloud_connectivity, test_setup_retry_registration_and_utc)
 	size_t response_len;
 	uint32_t reset_cause;
 
+	if (CONFIG_EASNFW_TEST_MODEM_INIT_ERROR != 0) {
+		ztest_test_skip();
+		return;
+	}
 	zassert_ok(nvs_store_init());
 	zassert_equal(cloud_connectivity_get(NULL), -EINVAL);
 	zassert_ok(cloud_connectivity_get(&status));
@@ -207,12 +264,19 @@ ZTEST(cloud_connectivity, test_setup_retry_registration_and_utc)
 	atomic_set(&polled_registration, LTE_LC_NW_REG_SEARCHING);
 	zassert_ok(cloud_connectivity_start(true));
 	zassert_equal(cloud_connectivity_start(true), -EALREADY);
+	assert_modem_retry(-NRF_ETIMEDOUT);
+	assert_modem_retry(-NRF_EAGAIN);
 	zassert_ok(k_sem_take(&first_attempt, K_SECONDS(2)));
+	zassert_equal(atomic_get(&modem_attempts), 3);
+	for (int i = 1; i < ARRAY_SIZE(modem_attempt_times); ++i) {
+		zassert_true(modem_attempt_times[i] - modem_attempt_times[i - 1] >=
+			     CONFIG_EASNFW_CONNECTIVITY_RETRY_SECONDS * 1000);
+	}
 	zassert_equal(atomic_get(&test_confirmation_calls), 0);
 	zassert_equal(cloud_power_on_get(), CLOUD_POWER_ON_PENDING);
 	for (int i = 0; i < 50; ++i) {
 		zassert_ok(cloud_connectivity_get(&status));
-		if (status.state == CLOUD_CONNECTIVITY_MODEM_ERROR) {
+		if (status.state == CLOUD_CONNECTIVITY_MODEM_ERROR && status.error == -EIO) {
 			break;
 		}
 		k_sleep(K_MSEC(10));
@@ -229,12 +293,13 @@ ZTEST(cloud_connectivity, test_setup_retry_registration_and_utc)
 	event_handler(&event);
 	for (int i = 0; i < 50; ++i) {
 		zassert_ok(cloud_connectivity_get(&status));
-		if (status.state == CLOUD_CONNECTIVITY_REGISTERED) {
+		if (status.state == CLOUD_CONNECTIVITY_REGISTERED && status.error == 0) {
 			break;
 		}
 		k_sleep(K_MSEC(10));
 	}
 	zassert_equal(status.state, CLOUD_CONNECTIVITY_REGISTERED);
+	zassert_equal(status.error, 0);
 	zassert_false(status.utc_valid);
 	zassert_ok(k_sem_take(&utc_requested, K_SECONDS(3)));
 	zassert_equal(cloud_power_on_get(), CLOUD_POWER_ON_ACKNOWLEDGED);
@@ -293,6 +358,35 @@ ZTEST(cloud_connectivity, test_setup_retry_registration_and_utc)
 	event_handler(&event);
 	zassert_ok(cloud_connectivity_get(&status));
 	zassert_equal(status.state, CLOUD_CONNECTIVITY_REGISTERED);
+}
+
+ZTEST(cloud_connectivity, test_modem_init_terminal_failure)
+{
+	struct cloud_connectivity_status status;
+
+	if (CONFIG_EASNFW_TEST_MODEM_INIT_ERROR == 0) {
+		ztest_test_skip();
+		return;
+	}
+	atomic_clear(&test_confirmation_calls);
+	zassert_ok(cloud_connectivity_start(true));
+	zassert_ok(k_sem_take(&modem_fatal_reported, K_SECONDS(2)));
+	zassert_equal(modem_failure_context.component, DIAGNOSTIC_COMPONENT_CLOUD);
+	zassert_equal(modem_failure_context.cloud.connectivity_state,
+		      CLOUD_CONNECTIVITY_MODEM_ERROR);
+	zassert_equal(modem_failure_context.cloud.connectivity_error,
+		      CONFIG_EASNFW_TEST_MODEM_INIT_ERROR);
+	k_sleep(K_SECONDS(2 * CONFIG_EASNFW_CONNECTIVITY_RETRY_SECONDS));
+	zassert_ok(cloud_connectivity_get(&status));
+	zassert_equal(status.state, CLOUD_CONNECTIVITY_MODEM_ERROR);
+	zassert_equal(status.error, CONFIG_EASNFW_TEST_MODEM_INIT_ERROR);
+	zassert_equal(atomic_get(&modem_attempts),
+		      IS_ENABLED(CONFIG_EASNFW_VERIF_FAIL_MODEM_INIT) ? 0 : 1);
+	zassert_equal(atomic_get(&modem_fatals), 1);
+	zassert_equal(atomic_get(&attempts), 0);
+	zassert_equal(atomic_get(&test_confirmation_calls), 0);
+	zassert_equal(cloud_power_on_get(), CLOUD_POWER_ON_NOT_QUEUED);
+	zassert_equal(cloud_connectivity_start(true), -EALREADY);
 }
 
 ZTEST_SUITE(cloud_connectivity, NULL, NULL, NULL, NULL, NULL);

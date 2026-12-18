@@ -7,6 +7,7 @@
 #include "error_policy.h"
 #include "objects/msgqueues.h"
 #include "objects/threads.h"
+#include "resource_monitor/resource_monitor.h"
 
 #include <errno.h>
 #include <zephyr/logging/log.h>
@@ -109,6 +110,7 @@ int error_handling_thread_start(void)
 	if (tid == NULL) {
 		return -ENOMEM;
 	}
+	resource_monitor_name_thread(tid, "error_handling");
 	started = true;
 	return 0;
 }

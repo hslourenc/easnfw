@@ -40,6 +40,7 @@ extern atomic_t test_watchdog_result;
 void sensor_diagnostic_context_get(struct diagnostic_context *context);
 void test_set_fatal_latched(bool latched);
 void test_set_fatal_query_error(int error);
+int test_modem_init_failure_report(void);
 
 /** @brief Provide the acquisition stop test fixture. */
 void acquisition_stop(void)
@@ -92,6 +93,9 @@ int __wrap_mass_storage_init(void)
 /** @brief Provide the test wrapper for error handling report. */
 int __wrap_error_handling_report(enum easnfw_error error)
 {
+	if (error == ERR_MODEM_INIT_FAILED) {
+		return test_modem_init_failure_report();
+	}
 	if (!startup_test) {
 		return __real_error_handling_report(error);
 	}

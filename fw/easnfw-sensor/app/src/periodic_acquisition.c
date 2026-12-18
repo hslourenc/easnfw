@@ -7,6 +7,7 @@
 #include "acquisition.h"
 #include "error_handling/error_handling.h"
 #include "ifl/ifl.h"
+#include "resource_monitor/resource_monitor.h"
 
 #include <errno.h>
 #include <zephyr/kernel.h>
@@ -126,6 +127,7 @@ int periodic_acquisition_start(void)
 		atomic_set(&started, 0);
 		return -ENOMEM;
 	}
+	resource_monitor_name_thread(&periodic_thread, "periodic_acquisition");
 #endif
 	return 0;
 }

@@ -30,6 +30,7 @@ int error_policy_get(enum easnfw_error error, enum error_policy *policy)
 	switch (error) {
 	case ERR_NVS_INIT_FAILED:
 	case ERR_ACQUISITION_BLOCKED:
+	case ERR_MODEM_INIT_FAILED:
 		*policy = ERROR_POLICY_FATAL_DIAGNOSTIC;
 		break;
 	case ERR_IFL_INIT_FAILED:

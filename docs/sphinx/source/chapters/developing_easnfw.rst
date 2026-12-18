@@ -59,6 +59,13 @@ date-time service.
 Building and Flashing the Firmware
 ==================================
 
+Both applications enable ``CONFIG_COMPILER_WARNINGS_AS_ERRORS`` in
+``prj.conf`` for every image type. The matching ``sysbuild/mcuboot.conf``
+fragments enable the same policy for MCUboot; the EASNFW-CLOUD application
+setting also propagates to TF-M. Compiler warnings fail the build rather
+than being suppressed. This setting does not promote SDK configuration or
+deprecation notices from Kconfig/CMake to compiler errors.
+
 Use sysbuild to include MCUboot. These commands build the default
 EASNFW-SENSOR development image and the default non-verification
 EASNFW-CLOUD image:

@@ -101,8 +101,13 @@ int record_store_append(struct record_writer *writer, const uint8_t *data, size_
 /**
  * @brief Commit a complete record and close it.
  *
+ * If the expected audio length has not been written, the writer remains open
+ * and retains exclusive writer ownership. Append the remaining audio and retry,
+ * or call record_store_abort() to release it.
+ *
  * @param writer Active writer.
- * @return 0 on success or a negative error code.
+ * @return 0 on success, -ENODATA for incomplete audio with the writer still open,
+ * or another negative error code.
  */
 int record_store_finish(struct record_writer *writer);
 

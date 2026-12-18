@@ -26,5 +26,4 @@ EASNFW
    chapters/test_cases
    chapters/limitations
    chapters/open_items
-   chapters/source_doc
 

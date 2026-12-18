@@ -31,6 +31,8 @@ enum easnfw_error {
 	ERR_ACQUISITION_FAILED,
 	ERR_ACQUISITION_BLOCKED,
 	ERR_ACQUISITION_BUSY,
+	/** Terminal modem-library initialization failure on EASNFW-CLOUD. */
+	ERR_MODEM_INIT_FAILED,
 	/** Number of recognized error codes. */
 	ERR_COUNT,
 };

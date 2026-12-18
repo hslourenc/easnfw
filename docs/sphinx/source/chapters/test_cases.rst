@@ -2163,6 +2163,42 @@ Expected Results
 The tests pass: modem, NTP, external and unknown sources are reported; a failed
 refresh preserves a still-valid source, and malformed source values are rejected.
 
+.. _easnfw_cloud_req_002_tc_004:
+
+EASNFW-CLOUD-REQ-002-TC-004: modem initialization recovery
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:Test Case Type: Native
+
+Procedure
+"""""""""
+
+#. Run ``cloud_connectivity.test_setup_retry_registration_and_utc`` in the
+   native initialization suite with its default configuration.
+#. Build the suite with ``CONFIG_EASNFW_TEST_MODEM_INIT_ERROR=-5`` and run
+   ``cloud_connectivity.test_modem_init_terminal_failure``. Repeat with
+   ``-1`` (already initialized), ``-22`` (invalid configuration) and ``-1234``
+   (unexpected failure), as described in :doc:`verification`.
+#. Repeat the ``-5`` case with ``CONFIG_EASNFW_VERIF_FAIL_MODEM_INIT=y``.
+#. Run ``error_handling.test_classification`` and
+   ``error_handling.test_modem_failure_persists_without_reset`` in the
+   native error-handling suite.
+
+Expected Results
+""""""""""""""""
+
+The tests pass: timeout and retryable-update failures preserve modem-error
+status and delay subsequent attempts by the configured interval without
+fatal reporting, power-on queueing, LTE setup or image confirmation.
+Successful initialization resumes setup and clears the error after setup
+completes. Terminal and unexpected errors are reported once with their
+connectivity context, without retries or dependent startup.
+The verification failure hook bypasses modem initialization and likewise
+prevents image confirmation.
+The terminal modem error has the non-reset fatal classification; handling it
+notifies the peer, persists and publishes its diagnostic, and does not request
+an application reset.
+
 .. _easnfw_cloud_req_005_test_cases:
 
 EASNFW-CLOUD-REQ-005 Test Cases

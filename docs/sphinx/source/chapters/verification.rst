@@ -103,6 +103,53 @@ normal acquisition timing. See :ref:`limitation_acquisition_scheduling` and
 :ref:`limitation_ifl_rx_queue`; the longer validation and its acceptance
 criteria remain to be defined.
 
+Resource Usage
+--------------
+
+Both natural verification images include the shared resource monitor
+(``fw/shared/resource_monitor/resource_monitor.c``). Its lowest-priority
+application thread waits 60 seconds before the first report and between
+subsequent reports. Each ``RESOURCE_REPORT`` includes a sequence number and
+monotonic milliseconds. It uses Zephyr's thread analyzer with interrupts
+unlocked during stack scans; only short heap-counter snapshots mask
+interrupts. Output uses the normal deferred logger, not an additional shell
+or per-block logging.
+
+Each report includes:
+
+* Thread names, stack size, estimated peak stack use and remaining untouched
+  stack space, including SDK workers and the reporting thread. Project-owned
+  runtime-created workers are named through
+  :c:func:`resource_monitor_name_thread`. Threads that have already exited
+  are not included.
+* Per-thread cumulative CPU utilization and execution cycles from Zephyr's
+  thread runtime statistics, plus the interrupt-stack high-water mark.
+  CPU percentages are since statistics began, not the last minute's load;
+  interrupt-stack entries do not have a meaningful thread CPU percentage.
+* ``RESOURCE_HEAP`` allocated, free and peak-allocated bytes for each
+  registered Zephyr ``sys_heap``, including the libc allocator and configured
+  kernel heaps. An image without a kernel system heap does not gain one just
+  for monitoring. The registry holds 16 heaps; a full registry produces a
+  warning because additional heaps might be omitted.
+* ``RESOURCE_SLAB`` block size, allocated, free and peak-allocated bytes for
+  each statically defined memory slab, including the EASNFW-SENSOR audio RX
+  buffers.
+
+Heap and slab ``id`` fields are addresses, not thread identities. Resolve them
+against the exact application's ``zephyr.elf`` symbol table, for example
+with ``arm-zephyr-eabi-nm -an zephyr.elf``. Allocator accounting can include
+alignment and metadata overhead. Stack and pool peaks are retained rather
+than reset after each report. Stack fill-pattern scans estimate high-water
+usage, not the instantaneous stack pointer, and are not an overflow proof.
+
+Heaps are shared: these APIs do not attribute live allocations to individual
+threads. Reports do not cover every static buffer, arbitrary dynamically
+created slab, modem-internal memory or TF-M memory, and free heap bytes do not
+establish the largest contiguous allocation available. Resource tracking,
+stack initialization, context-switch accounting and serial output add
+verification overhead; these are diagnostic observations rather than
+production timing or memory guarantees.
+
 .. _native_test_usage:
 
 Running Native Tests
@@ -178,6 +225,28 @@ and run::
 
 Running one selected test does not run other tests in the suite. Check the
 individual test result as well as the final result.
+
+For :ref:`easnfw_cloud_req_002_tc_004`, the default initialization build
+injects a modem timeout, a retryable update-deferred result, and then success.
+The terminal-failure fixture is selected through a test-only Kconfig value.
+For example::
+
+   west build --no-sysbuild -b native_sim/native/64 \
+     -s "$REPO/fw/shared/initialization/tests" -d "$BUILD_ROOT/modem-terminal" \
+     -- -DCONFIG_EASNFW_TEST_MODEM_INIT_ERROR=-5
+   (cd "$BUILD_ROOT/modem-terminal" && ./zephyr/zephyr.exe -flash_in_ram \
+     -test=cloud_connectivity::test_modem_init_terminal_failure)
+
+Repeat with ``-1``, ``-22`` and ``-1234`` in place of ``-5`` to cover
+already-initialized, invalid-configuration and unexpected results. These
+values refer to the Nordic error definitions in SDK v3.4.2, not host
+``errno`` values. In the default build the terminal-failure test is skipped;
+in a terminal build the successful-startup test is skipped. These fixtures
+do not initialize a physical modem or exercise application upgrades.
+To check the deliberate verification-image failure hook as well, repeat the
+``-5`` build with ``-DCONFIG_EASNFW_VERIF_FAIL_MODEM_INIT=y`` and run the same
+terminal test. Set that option back to ``n`` before testing other modem
+results in the same build directory.
 
 Two additional IFL codec and parser tests are ordinary host C programs, not
 Zephyr suites. With a C11 compiler available, build and run them using the

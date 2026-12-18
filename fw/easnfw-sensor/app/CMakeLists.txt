@@ -60,6 +60,10 @@ target_sources_ifdef(CONFIG_EASNFW_MOCK_DELIVERY app PRIVATE
 	src/mock_delivery_client.c
 )
 
+target_sources_ifdef(CONFIG_EASNFW_IMG_TYPE_NATURAL app PRIVATE
+	../../shared/resource_monitor/resource_monitor.c
+)
+
 target_sources_ifndef(CONFIG_EASNFW_MOCK_DELIVERY app PRIVATE
 	src/backend_unavailable.c
 )

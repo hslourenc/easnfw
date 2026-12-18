@@ -116,8 +116,14 @@ Context
 The fatal errors recoverable by reset are ``ERR_IFL_INIT_FAILED``,
 ``ERR_IFL_RX_UART_ENABLE_FAILED``, ``ERR_MASS_STORAGE_INIT_FAILED`` and
 ``ERR_SENSORS_INIT_FAILED`` and ``ERR_ACQUISITION_FAILED``.
-``ERR_NVS_INIT_FAILED`` and ``ERR_ACQUISITION_BLOCKED`` are fatal and not
-recoverable by reset. Other currently defined errors are nonfatal.
+``ERR_NVS_INIT_FAILED``, ``ERR_ACQUISITION_BLOCKED`` and
+``ERR_MODEM_INIT_FAILED`` are fatal and not recoverable by the application's
+reset policy. Other currently defined errors are nonfatal.
+
+The modem error represents a terminal library-initialization failure, not a
+transient retry or LTE registration loss; see :ref:`easnfw_cloud_req_002`.
+The non-reset policy does not disable the independent trial watchdog:
+an unconfirmed image remains subject to watchdog reset and MCUboot rollback.
 
 The fatal signal is separate from the bounded Error Handling Queue. The first
 fatal error reported in a boot determines the recovery action; later fatal
@@ -186,6 +192,8 @@ Implementation
   writes, commit and stop handling.
 * ``fw/easnfw-cloud/app/src/main.c`` - starts EASNFW-CLOUD services and supplies
   the fatal peer-stop hook.
+* ``fw/easnfw-cloud/app/src/connectivity.c`` - reports terminal modem
+  initialization errors after publishing their connectivity status.
 * ``fw/easnfw-sensor/app/src/diagnostic_publish.c`` - publishes the
   EASNFW-SENSOR snapshot over IFL.
 * ``fw/easnfw-cloud/app/src/debug_payload.c`` - queues the EASNFW-CLOUD snapshot
@@ -221,6 +229,8 @@ Native tests exercise
 classification, queue saturation, NVS failures, diagnostic corruption and
 legacy snapshot compatibility. The isolated injection uses a separate NVS
 entry and does not modify the product diagnostic entry or reset history.
+:ref:`easnfw_cloud_req_002_tc_004` also checks the terminal modem error's
+classification and non-reset diagnostic handling.
 
 .. _easnfw_common_req_022:
 
@@ -769,7 +779,9 @@ Verification
 ^^^^^^^^^^^^
 
 Native startup tests check the local initialization prerequisites and fatal
-state gate. :ref:`easnfw_common_req_024_test_cases` exercise rollback after
+state gate. :ref:`easnfw_cloud_req_002_tc_004` checks that modem initialization
+retries and terminal failures do not prematurely request confirmation.
+:ref:`easnfw_common_req_024_test_cases` exercise rollback after
 an injected startup failure and confirmation after successful startup on
 each firmware image.
 

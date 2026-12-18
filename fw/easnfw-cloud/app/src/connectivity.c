@@ -5,11 +5,14 @@
 #include "connectivity.h"
 #include "power_on.h"
 #include "initialization/initialization.h"
+#include "error_handling/error_handling.h"
+#include "resource_monitor/resource_monitor.h"
 
 #include <date_time.h>
 #include <errno.h>
 #include <modem/lte_lc.h>
 #include <modem/nrf_modem_lib.h>
+#include <nrf_errno.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/atomic.h>
@@ -118,16 +121,25 @@ static void connectivity_entry(void *arg1, void *arg2, void *arg3)
 	ARG_UNUSED(arg3);
 
 	atomic_set(&state, CLOUD_CONNECTIVITY_STARTING);
-	if (IS_ENABLED(CONFIG_EASNFW_VERIF_FAIL_MODEM_INIT)) {
-		err = -EIO;
-	} else {
-		err = nrf_modem_lib_init();
-	}
-	if (err != 0) {
+	for (;;) {
+		err = IS_ENABLED(CONFIG_EASNFW_VERIF_FAIL_MODEM_INIT) ?
+			-NRF_EIO : nrf_modem_lib_init();
+		if (err == 0) {
+			break;
+		}
 		atomic_set(&last_error, err);
 		atomic_set(&state, CLOUD_CONNECTIVITY_MODEM_ERROR);
-		LOG_ERR("Modem initialization failed: %d", err);
-		return;
+		if (err != -NRF_ETIMEDOUT && err != -NRF_EAGAIN) {
+			LOG_ERR("Terminal modem initialization failure: %d", err);
+			err = error_handling_report(ERR_MODEM_INIT_FAILED);
+			if (err != 0) {
+				LOG_ERR("Failed to report modem initialization fatal: %d", err);
+			}
+			return;
+		}
+		LOG_WRN("Modem initialization failed: %d; retry in %d s",
+			err, CONFIG_EASNFW_CONNECTIVITY_RETRY_SECONDS);
+		k_sleep(K_SECONDS(CONFIG_EASNFW_CONNECTIVITY_RETRY_SECONDS));
 	}
 	do {
 		err = cloud_power_on_queue();
@@ -202,6 +214,7 @@ int cloud_connectivity_start(bool confirm_image)
 	k_thread_create(&connectivity_thread, connectivity_stack,
 			K_THREAD_STACK_SIZEOF(connectivity_stack), connectivity_entry,
 			NULL, NULL, NULL, CONFIG_EASNFW_CONNECTIVITY_PRIORITY, 0, K_NO_WAIT);
+	resource_monitor_name_thread(&connectivity_thread, "connectivity");
 	return 0;
 }
 

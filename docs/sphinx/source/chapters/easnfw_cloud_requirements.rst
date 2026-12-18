@@ -36,8 +36,27 @@ best-effort synchronization source. UTC may remain valid after a registration
 loss. Source attribution can race a clock update; see
 :ref:`limitation_time_source`.
 
+Modem-library initialization precedes power-on payload queueing and LTE
+connection setup. Transient initialization failures are
+``-NRF_ETIMEDOUT`` and ``-NRF_EAGAIN`` from the installed SDK; other nonzero
+results are terminal. Retry delays use
+``CONFIG_EASNFW_CONNECTIVITY_RETRY_SECONDS``, without an application retry
+limit. This classification does not apply to ordinary LTE registration loss.
+
 Requirement Statement
 ^^^^^^^^^^^^^^^^^^^^^
+
+When starting modem initialization, the Connectivity Thread shall:
+
+#. on failure, retain the modem error and report the modem-error connectivity
+   state
+#. if the failure is transient, log the error and retry delay, wait for the
+   configured retry interval, and retry initialization
+#. otherwise, report ``ERR_MODEM_INIT_FAILED`` to the Error Handling module,
+   log any reporting failure, and stop connectivity setup
+#. only after modem initialization succeeds, proceed with power-on payload
+   queueing and LTE connection setup
+#. clear the setup error after the startup sequence succeeds
 
 When the IFL Command RX Thread receives ``IFL_CMD_CLOUD_STATUS``, the
 Connectivity module shall:
@@ -57,10 +76,19 @@ Implementation
 * ``fw/shared/ifl/ifl.c`` - owns IFL request admission, request records and
   frame encoding.
 * ``fw/easnfw-cloud/app/src/connectivity.c`` - maintains LTE registration and
-  UTC status.
+  UTC status, retries transient modem initialization failures and reports
+  terminal failures.
+* ``fw/shared/error_handling/error_policy.c`` - classifies terminal modem
+  initialization failures as non-reset fatal errors.
 
 **External dependencies**
 
+* `nRF Connect SDK 3.4.2 modem-library integration API
+  <https://github.com/nrfconnect/sdk-nrf/blob/v3.4.2/include/modem/nrf_modem_lib.h>`__
+  initializes the modem and returns modem-library errors.
+* `nrfxlib 3.4.2 modem API
+  <https://github.com/nrfconnect/sdk-nrfxlib/blob/v3.4.2/nrf_modem/include/nrf_modem.h>`__
+  defines initialization results, including the retryable update-deferred result.
 * `nRF Connect SDK 3.4.2 LTE link control
   <https://github.com/nrfconnect/sdk-nrf/blob/v3.4.2/doc/nrf/libraries/modem/lte_lc.rst>`__
   provides LTE registration state and connection setup.
@@ -73,7 +101,9 @@ Verification
 
 See :ref:`easnfw_cloud_req_002_test_cases`. Native tests also exercise
 registration loss, reconnection, setup retry, synchronization-source events
-and malformed status payloads. The source-to-clock update race is not
+and malformed status payloads. :ref:`easnfw_cloud_req_002_tc_004` exercises
+modem initialization retry, terminal error reporting and startup sequencing.
+The source-to-clock update race is not
 eliminated; see :ref:`limitation_time_source`.
 
 Cloud Data Delivery

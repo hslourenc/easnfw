@@ -224,6 +224,8 @@ ZTEST(error_handling, test_classification)
 	zassert_equal(policy, ERROR_POLICY_FATAL_DIAGNOSTIC);
 	zassert_ok(error_policy_get(ERR_ACQUISITION_BUSY, &policy));
 	zassert_equal(policy, ERROR_POLICY_NONFATAL);
+	zassert_ok(error_policy_get(ERR_MODEM_INIT_FAILED, &policy));
+	zassert_equal(policy, ERROR_POLICY_FATAL_DIAGNOSTIC);
 	zassert_equal(error_policy_get(ERR_COUNT, &policy), -EINVAL);
 	zassert_equal(error_policy_get(ERR_SENSORS_INIT_FAILED, NULL), -EINVAL);
 }
@@ -300,6 +302,24 @@ ZTEST(error_handling, test_reset_and_diagnostic_fallback)
 	error_policy_handle_fatal(ERR_SENSORS_INIT_FAILED);
 	zassert_equal(published_persist_error, -EIO);
 	diagnostic_write_result = 0;
+}
+
+ZTEST(error_handling, test_modem_failure_persists_without_reset)
+{
+	struct error_diagnostic decoded;
+	unsigned int previous_reboots = reboot_calls;
+	unsigned int previous_prepare = prepare_calls;
+	unsigned int previous_notify = notify_calls;
+	unsigned int previous_published = publish_calls;
+
+	error_policy_handle_fatal(ERR_MODEM_INIT_FAILED);
+	zassert_equal(reboot_calls, previous_reboots);
+	zassert_equal(prepare_calls, previous_prepare);
+	zassert_equal(notify_calls, previous_notify + 1);
+	zassert_equal(publish_calls, previous_published + 1);
+	zassert_equal(published_persist_error, 0);
+	zassert_ok(diagnostic_store_read(&decoded));
+	zassert_equal(decoded.error, ERR_MODEM_INIT_FAILED);
 }
 
 ZTEST(error_handling, test_legacy_and_cloud_diagnostic_snapshots)

@@ -6,6 +6,7 @@
 
 #include "error_handling/error_policy.h"
 #include "mock_payload.h"
+#include "resource_monitor/resource_monitor.h"
 
 #include <errno.h>
 #include <string.h>
@@ -217,5 +218,6 @@ int cloud_debug_start(void)
 		atomic_set(&started, 0);
 		return -ENOMEM;
 	}
+	resource_monitor_name_thread(&debug_thread, "debug_payload");
 	return 0;
 }

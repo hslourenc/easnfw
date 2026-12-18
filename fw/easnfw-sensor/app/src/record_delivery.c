@@ -6,6 +6,7 @@
 
 #include "acquisition.h"
 #include "mock_delivery_client.h"
+#include "resource_monitor/resource_monitor.h"
 
 #include <errno.h>
 #include <inttypes.h>
@@ -394,6 +395,7 @@ int record_delivery_start(void)
 		atomic_set(&delivery_started, 0);
 		return -ENOMEM;
 	}
+	resource_monitor_name_thread(&delivery_thread, "record_delivery");
 #endif
 	return 0;
 }
